@@ -145,7 +145,7 @@ public class SchoolLessonsTests
         var config = On();
         Assert.Empty(All(config, new(), At(12)).Lessons); // Nobody has signed in.
         var card = Card(Take(config, new(), null, At(12)), At(12), config);
-        Assert.Equal((card.Today.Text, card.Next.Text), ("Not here yet. FocusGuard tries again by itself.", "Not here yet. FocusGuard tries again by itself."));
+        Assert.Equal((card.Today.Text, card.Next.Text), ("Not here yet. FocusCollie tries again by itself.", "Not here yet. FocusCollie tries again by itself."));
         // The website's own empty day.
         Assert.Equal("No lessons on GO 4 Schools.", Card(SchoolLessons.FromPage(Go, Week("Mon, 11 Jan 2027 - Fri, 15 Jan 2027", Day("Tu")))!, At(12)).Today.Text);
     }

@@ -8,7 +8,7 @@ internal sealed class HomeworkListPage : Card
     private readonly Func<IpcRequest, Task<IpcResponse>> _ask;
     private readonly Action<bool, string?> _say;
     private readonly ToggleSwitch _on = new() { Margin = PxPad(0, 3, 10, 0) };
-    private readonly Label _about = Theme.Label("Shows homework on your child’s own page, the one that opens from the shield icon. They can add their own, and it can also come from a website their school uses, such as GO 4 Schools, with their lessons too. It stays on this PC, and anyone who uses this PC can see it.", Theme.Body, Theme.TextSecondary);
+    private readonly Label _about = Theme.Label("Shows homework on your child’s own page, the one that opens from the FocusCollie shield by the clock. They can add their own, and it can also come from a website their school uses, such as GO 4 Schools, with their lessons too. It stays on this PC, and anyone who uses this PC can see it.", Theme.Body, Theme.TextSecondary);
     private readonly FlowLayoutPanel _list = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, BackColor = Theme.CardBg };
     private readonly Lazy<bool> _webView = new(HomeworkWeb.Installed);
     private string _shown = "?";
@@ -32,7 +32,7 @@ internal sealed class HomeworkListPage : Card
         var onText = new Label { Text = "Show a homework list to your child", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = PxPad(0, 8, 0, 0) };
         _on.AccessibleName = onText.Text;
         _on.Toggled += async (_, _) => await SendAsync(new IpcRequest { Command = IpcCommands.SetHomeworkList, Enabled = !_on.Checked },
-            _on.Checked ? "The homework list is off and was deleted." : "The homework list is on. Your child sees it when they click the shield icon.");
+            _on.Checked ? "The homework list is off and was deleted." : "The homework list is on. Your child sees it when they click the FocusCollie shield by the clock.");
         onRow.Controls.AddRange(new Control[] { _on, onText });
         _list.Controls.Add(onRow);
         _list.Controls.Add(_about);
@@ -191,10 +191,10 @@ internal sealed class HomeworkListPage : Card
         text.Controls.Add(Theme.Label(
             used?.ParentNeeded == true ? $"This has changed since you added it. {(website.IsRead ? $"FocusGuard would read it, and open {string.Join(", ", website.AllAddresses())}" : website.IsLink ? "It would be a button that opens it" : "It would be a weekly reminder")}. Nothing happens until you allow that."
             : missing ? "This PC needs Microsoft Edge WebView2 to read this website. It is free, from Microsoft. Open this page again afterwards."
-            : used is not null ? (website.IsRead ? ChildHomework.StateText(used, DateTimeOffset.Now) : website.IsLink ? "A button on your child’s page opens it. FocusGuard doesn’t look at this website." : "A reminder every week, on the day it is due.")
-            : website.IsRead ? $"FocusGuard reads the homework{(website.Reading?.Lessons is null ? "" : " and lessons")} about once an hour. Your child signs in once, from their own page, on the website itself. FocusGuard doesn’t keep the password, and it can’t change anything there."
-            : website.IsLink ? "A button on your child’s page opens it in their browser. FocusGuard can’t read this website, so it can’t say what is due."
-            : "A reminder every week, on the day it is due. FocusGuard doesn’t look at this website.", Theme.Body, Theme.TextSecondary));
+            : used is not null ? (website.IsRead ? ChildHomework.StateText(used, DateTimeOffset.Now) : website.IsLink ? "A button on your child’s page opens it. FocusCollie doesn’t look at this website." : "A reminder every week, on the day it is due.")
+            : website.IsRead ? $"FocusCollie reads the homework{(website.Reading?.Lessons is null ? "" : " and lessons")} about once an hour. Your child signs in once, from their own page, on the website itself. FocusCollie doesn’t keep the password, and it can’t change anything there."
+            : website.IsLink ? "A button on your child’s page opens it in their browser. FocusCollie can’t read this website, so it can’t say what is due."
+            : "A reminder every week, on the day it is due. FocusCollie doesn’t look at this website.", Theme.Body, Theme.TextSecondary));
         row.Controls.Add(text, 0, 0);
 
         var buttons = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.CardBg, Margin = new Padding(LogicalToDeviceUnits(12), 0, 0, 0) };
@@ -256,7 +256,7 @@ internal sealed class HomeworkListPage : Card
         var response = await _ask(request);
         if (response.Confirm is { } question && !IsDisposed)
         {
-            if (MessageBox.Show(this, question, "FocusGuard", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            if (MessageBox.Show(this, question, "FocusCollie", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             response = await _ask(request with { Confirmed = true });
         }
         if (IsDisposed) return;
@@ -277,7 +277,7 @@ internal sealed class AddChildDialog : StyledDialog
 
     /// <param name="add">Adds them, and gives back their id or what went wrong.</param>
     public AddChildDialog(List<HomeworkProvider> websites, HomeworkCard card, Func<string, string?, List<HomeworkSource>, Task<(string? Id, string? Error)>> add)
-        : base("FocusGuard", "Add another child", Theme.Glyph.Book, Theme.Accent, Theme.AccentLight, 380)
+        : base("FocusCollie", "Add another child", Theme.Glyph.Book, Theme.Accent, Theme.AccentLight, 380)
     {
         const int wide = 332;
         StartPosition = FormStartPosition.CenterParent;
@@ -348,7 +348,7 @@ internal sealed class RenameChildDialog : StyledDialog
 
     public string ChildName => _name.Text.Trim();
 
-    public RenameChildDialog(string name) : base("FocusGuard", "Rename", Theme.Glyph.Book, Theme.Accent, Theme.AccentLight)
+    public RenameChildDialog(string name) : base("FocusCollie", "Rename", Theme.Glyph.Book, Theme.Accent, Theme.AccentLight)
     {
         StartPosition = FormStartPosition.CenterParent;
         _name.Text = name;

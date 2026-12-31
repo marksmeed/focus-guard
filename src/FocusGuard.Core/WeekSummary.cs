@@ -46,7 +46,7 @@ public sealed record WeekSummary
         var since = OpenTime.Day(state.OpenTimeSince);
         var names = config.Groups.ToDictionary(g => g.Id, g => g.Name);
         var all = entries.OrderBy(e => e.At).ToList();
-        var closed = all.Where(e => e.Kind == ActivityType.Blocked && e.Detail != AppReport.CouldNotClose && InWeek(e.At)).ToList();
+        var closed = all.Where(e => e.Kind == ActivityType.Blocked && !AppReport.IsCouldNotClose(e.Detail) && InWeek(e.At)).ToList();
         var apps = closed.Where(e => !e.IsClosedSite).ToList();
         var asks = Requests(all).Where(r => InWeek(r.At)).ToList();
         return new()

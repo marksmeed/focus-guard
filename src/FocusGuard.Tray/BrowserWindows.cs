@@ -172,13 +172,31 @@ internal sealed class BrowserWindows
     /// Closes the tab showing. Closing a window's only tab closes the window, and often the whole browser with it, so an
     /// empty tab is opened first. Returns false when it couldn't be closed that way.
     /// </summary>
-    public bool CloseTab(IntPtr window) => Try(() =>
+    public bool CloseTab(IntPtr window)
     {
-        var tabs = Tabs(window);
-        if (tabs.FirstOrDefault(t => t.Selected) is not { } tab) return false;
-        if (tabs.Count == 1 && !OpenTab(window)) return false;
-        return Search(tab.Element, e => e.CachedControlType == ButtonType, 1).FirstOrDefault() is { } button && Press(button);
-    });
+        var title = Title(window);
+        for (var i = 0; i < 4; i++)
+        {
+            // The browser can be rebuilding its tabs at that moment, and is ready again a little later.
+            if (i > 0) Thread.Sleep(300);
+            if (Title(window) != title) return false; // Another page by now, which may be an allowed one.
+            var missing = "the tabs";
+            if (Try(() =>
+            {
+                var tabs = Tabs(window);
+                if (tabs.FirstOrDefault(t => t.Selected) is not { } tab) { missing = $"the tab showing, of {tabs.Count}"; return false; }
+                if (tabs.Count == 1 && !OpenTab(window)) { missing = "a new tab"; return false; }
+                missing = "its close button";
+                return Search(tab.Element, e => e.CachedControlType == ButtonType, 1).FirstOrDefault() is { } button && Press(button);
+            })) return true;
+            Trace.WriteLine($"FocusGuard websites: couldn't use {missing}");
+            if (missing == "a new tab") return false; // That one has waited already.
+        }
+        return false;
+    }
+
+    /// <summary>Asks the browser itself to close the tab showing, for when its close button can't be used.</summary>
+    public static void AskToCloseTab(IntPtr window) => PostMessage(window, WmCommand, CloseTabCommand, IntPtr.Zero);
 
     /// <summary>Opens an empty tab and waits for it.</summary>
     private bool OpenTab(IntPtr window)
@@ -194,7 +212,7 @@ internal sealed class BrowserWindows
             return false;
         }
         if (Find(window, e => e.CachedControlType == ButtonType && e.CachedClassName.StartsWith("NewTab", StringComparison.Ordinal)) is { } button && Press(button) && Opened()) return true;
-        Trace.WriteLine("FocusGuard websites: no New tab button that works, so asking the window itself");
+        Trace.WriteLine("FocusCollie websites: no New tab button that works, so asking the window itself");
         PostMessage(window, WmCommand, NewTabCommand, IntPtr.Zero);
         return Opened();
     }
@@ -256,9 +274,9 @@ internal sealed class BrowserWindows
     }
 
     private const uint WmClose = 0x0010, WmKeyDown = 0x0100, WmKeyUp = 0x0101;
-    /// <summary>The number Chrome, Edge and Brave give their own "New tab" command.</summary>
+    /// <summary>The numbers Chrome, Edge and Brave give their own "New tab" and "Close tab" commands.</summary>
     private const uint WmCommand = 0x0111;
-    private static readonly IntPtr NewTabCommand = (IntPtr)34014;
+    private static readonly IntPtr NewTabCommand = (IntPtr)34014, CloseTabCommand = (IntPtr)34015;
     private static readonly IntPtr VkF5 = (IntPtr)0x74;
 
     private delegate bool EnumProc(IntPtr window, IntPtr parameter);

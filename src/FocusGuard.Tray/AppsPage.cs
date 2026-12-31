@@ -360,7 +360,7 @@ internal sealed class AppsPage : UserControl
             var kindOnly = _groups.Selected;
             var paths = _apps.Select(a => a.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
             _uninstall.SetOffers(listed.Where(o => (kindOnly is null || KindOf(o.App) == kindOnly) && (Matches(o.App, term) || o.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase))).ToList(),
-                a => paths.Contains(a.Path), _installed is null ? "Looking at the apps on this PC. The first time can take a minute." : EmptyText(term) ?? "FocusGuard hasn’t found any apps you may not need.");
+                a => paths.Contains(a.Path), _installed is null ? "Looking at the apps on this PC. The first time can take a minute." : EmptyText(term) ?? "FocusCollie hasn’t found any apps you may not need.");
         }
         (_uninstall.Visible, _listCard.Visible) = (notNeeded, !notNeeded);
 
@@ -456,7 +456,7 @@ internal sealed class AppsPage : UserControl
             return true;
         }
         if (!OnSuggestions) return false;
-        _next.Say("No suggestions left", "FocusGuard is still learning about this PC. It will tell you when it has finished.");
+        _next.Say("No suggestions left", "FocusCollie is still learning about this PC. It will tell you when it has finished.");
         _next.Buttons("End learning", FlatButton.Kind.Secondary, Start);
         return true;
 

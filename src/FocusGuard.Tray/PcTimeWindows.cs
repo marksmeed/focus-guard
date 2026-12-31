@@ -65,7 +65,7 @@ internal sealed class PcLocksSoonDialog : StyledDialog
     private static string App(PcTimeLeft time) => string.IsNullOrWhiteSpace(time.StuckApp) ? "the app" : time.StuckApp;
 
     public PcLocksSoonDialog(PcTimeLeft time)
-        : base("FocusGuard", Title(time), Theme.Glyph.Hourglass, Theme.Warn, Theme.WarnBg, Wide)
+        : base("FocusCollie", Title(time), Theme.Glyph.Hourglass, Theme.Warn, Theme.WarnBg, Wide)
     {
         StartPosition = FormStartPosition.CenterScreen;
         _countdown = new Countdown(time.SecondsLeft);

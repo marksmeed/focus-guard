@@ -202,7 +202,7 @@ public class AppReportTests
     public void ListsClosedProgramsWithTheirPathSignerAndCount()
     {
         var text = Report(new[] { App(@"C:\Program Files\Sound\snd.exe", "Sound helper") }, Closed("snd", 60), Closed("snd", 5));
-        Assert.StartsWith("FocusGuard 0.7.1, Windows 11 Home 24H2 (build 26100.4652)" + Environment.NewLine + "Antivirus: ESET Security (on)", text);
+        Assert.StartsWith("FocusCollie 0.7.1, Windows 11 Home 24H2 (build 26100.4652)" + Environment.NewLine + "Antivirus: ESET Security (on)", text);
         Assert.Contains("snd.exe (Sound helper)", text);
         Assert.Contains(@"C:\Program Files\Sound\snd.exe", text);
         Assert.Contains("Signed by: Sound, Inc.", text);

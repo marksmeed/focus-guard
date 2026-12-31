@@ -128,7 +128,7 @@ if ($MainDown) {
     Remove-Item $noStart
     foreach ($try in 1..60) { if ((Get-Service FocusGuard).Status -eq 'Running') { break }; Start-Sleep 1 }
     Start-Sleep 5
-    $told = (Send @{ command = 'activity' }).activity | Where-Object { $_.itemName -eq 'Windows is set to block FocusGuard' -and $_.detail -like '*removed*' }
+    $told = (Send @{ command = 'activity' }).activity | Where-Object { $_.itemName -eq 'Windows is set to block FocusCollie' -and $_.detail -like '*removed*' }
     Check 'main down: Activity says what was removed' ($null -ne $told) "$(@($told)[-1].detail)"
     Old "'<AppLockerPolicy Version=`"1`" />' | Set-Content `$env:TEMP\none.xml; Set-AppLockerPolicy -XmlPolicy `$env:TEMP\none.xml"
     [Environment]::SetEnvironmentVariable('FOCUSGUARD_TEST_NO_START', $null, 'Machine')
@@ -160,7 +160,7 @@ Check "back: they are out of the PC's own policy too" ($policy -notlike "*$byPat
 Check 'back: the other rules are still there' ($policy -like "*$others*" -and $policy -like "*$all*" -and (Applied $others) -and (Applied $all))
 Check 'back: the other program is still refused' ((Try-Start $other) -eq 1260) "$(Try-Start $other)"
 $told = $null
-foreach ($try in 1..15) { $told = (Send @{ command = 'activity' }).activity | Where-Object { $_.itemName -eq 'Windows is set to block FocusGuard' -and $_.detail -like '*removed*' }; if ($told) { break }; Start-Sleep 2 }
+foreach ($try in 1..15) { $told = (Send @{ command = 'activity' }).activity | Where-Object { $_.itemName -eq 'Windows is set to block FocusCollie' -and $_.detail -like '*removed*' }; if ($told) { break }; Start-Sleep 2 }
 Check 'back: the parent is told what was removed, and that other rules remain' ("$(@($told)[-1].detail)" -like '*removed 2 app rules*' -and "$(@($told)[-1].detail)" -like '*Other app rules are still set*' -and "$(@($told)[-1].detail)" -notlike '*may put them back*') "$(@($told)[-1].detail)"
 
 # ---- Windows applies its policy afresh: they stay out
@@ -176,7 +176,7 @@ Set-Rules
 # Windows applies newly set rules a moment after the command returns, so the wait is for FocusGuard's word that it took them out.
 $clock = [Diagnostics.Stopwatch]::StartNew(); $times = 0
 while ($clock.Elapsed.TotalSeconds -lt 60) {
-    $times = @((Send @{ command = 'activity' }).activity | Where-Object { $_.itemName -eq 'Windows is set to block FocusGuard' -and $_.detail -like '*removed*' }).Count
+    $times = @((Send @{ command = 'activity' }).activity | Where-Object { $_.itemName -eq 'Windows is set to block FocusCollie' -and $_.detail -like '*removed*' }).Count
     if ($times -ge 2) { break }
     Start-Sleep -Milliseconds 500
 }

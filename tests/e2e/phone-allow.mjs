@@ -99,6 +99,12 @@ const row = (name, n = 0) => page.locator('.closed', { hasText: name }).nth(n);
 const box = page.locator('dialog[open].sheet'), press = () => box.locator('.primary').click();
 const words = async () => (await box.innerText()).replace(/\s+/g, ' ');
 const count = () => page.evaluate(() => sent.length);
+/** The message at the bottom, once it says how long this app is allowed. After 5 seconds, whatever it says by then. */
+async function toastFor(name) {
+  const toast = page.locator('#toast');
+  await toast.filter({ hasText: `${name} allowed until` }).waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+  return toast.innerText();
+}
 /** What the PC was told since, once the menu has gone. */
 async function told(before) {
   await page.waitForFunction(n => sent.length > n, before);
@@ -124,7 +130,7 @@ await press();
 let s = await told(n);
 check('An app is allowed for the time picked', s.do === 'startOverride' && s.kind === 'UnlockItem' && s.minutes === 60 && s.rule === 'steam' && !s.rules, s);
 const ends = [0, 1].map(late => new Date(Date.now() + (68 - late) * 60_000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
-const said = await page.locator('#toast').innerText();
+const said = await toastFor('Steam');
 check('It says until when, after the 8 minutes it has left', ends.some(e => said.includes(`Steam allowed until ${e}`)), { said, ends });
 
 n = await count();

@@ -90,7 +90,7 @@ Start-Sleep 60 # The services settle, and make their second copy.
 # ---- An update while both services hang
 $before = Get-Ids
 $began = Get-Date
-$why = Invoke-Setup 'Update' @($pin) 'Stopping FocusGuard'
+$why = Invoke-Setup 'Update' @($pin) 'Stopping FocusCollie'
 Check 'both services hung for the update' (@($hung -like '*: 0').Count -eq 2) "$hung"
 Check 'the update installs although FocusGuard hangs' ($why -eq '' -and (Test-Running)) $why
 Check 'Setup ended what hung' (@($said -like '*so Setup ended it*').Count -ge 1)
@@ -103,7 +103,7 @@ Check 'the copies of the settings are locked after the update' ((Test-Copies) -a
 Start-Sleep 60
 
 # ---- Removing while both services hang
-$why = Invoke-Setup 'Uninstall' @($pin, $false) 'Stopping and removing'
+$why = Invoke-Setup 'Uninstall' @($pin, $false, $false) 'Stopping and removing'
 Check 'both services hung for the removal' (@($hung -like '*: 0').Count -eq 2) "$hung"
 Check 'FocusGuard is removed although it hangs' ($why -eq '' -and -not (Test-Path $program)) $why
 Start-Sleep 10
@@ -136,9 +136,9 @@ Send-FocusGuard 'endMaintenance' | Out-Null
 Start-Sleep 3
 Check 'they are locked when the pause ends' ((Test-Copies) -and @(Get-OpenCopies).Count -eq 0) "open: $(Get-OpenCopies)"
 
-$why = Invoke-Setup 'Uninstall' @($firstPin, $false)
+$why = Invoke-Setup 'Uninstall' @($firstPin, $false, $false)
 Check 'the old PIN is refused' ($why -ne '' -and (Test-Running)) $why
-$why = Invoke-Setup 'Uninstall' @($pin, $false)
+$why = Invoke-Setup 'Uninstall' @($pin, $false, $false)
 Check 'and the new one removes it' ($why -eq '' -and -not (Test-Path $program)) $why
 $pin = $firstPin
 
@@ -181,7 +181,7 @@ if ([version]$version -le [version]'0.9.5') {
     Check 'and is paused all the same' ($null -ne (Send-FocusGuard 'status').status.maintenanceUntil)
     Send-FocusGuard 'endMaintenance' | Out-Null
     Start-Sleep 15
-    $why = Invoke-Setup 'Uninstall' @($pin, $true)
+    $why = Invoke-Setup 'Uninstall' @($pin, $true, $false)
     Check 'a removal that can not go on says so' ($why -like '*choose Update*') $why
     Check 'and leaves nothing paused' ($null -eq (Send-FocusGuard 'status').status.maintenanceUntil -and (Test-Running))
 }
@@ -217,7 +217,7 @@ Block-Tools | Out-Null
 $told = $null
 for ($i = 0; $i -lt 52 -and -not $told; $i++) { Start-Sleep 15; $told = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'FocusGuard.Service' } -ErrorAction SilentlyContinue | Where-Object Message -like "*can't start Windows tools*" | Select-Object -First 1 }
 Check 'and the parent is told that something blocks them' ($null -ne $told)
-$why = Invoke-Setup 'Uninstall' @($pin, $false)
+$why = Invoke-Setup 'Uninstall' @($pin, $false, $false)
 Check 'it can be removed with its tools blocked' ($why -eq '' -and -not (Test-Path $program)) $why
 
 # What Windows says about the services, to tell who ended them.

@@ -70,7 +70,7 @@ if (-not $reply.ok) { throw "Could not turn blocking on: $($reply.error)" }
 # ---- Off: closing only, as it always was
 $on = $false; foreach ($try in 1..15) { $on = (Send @{ command = 'status' }).status.stopAppsOpening; if ($on) { break }; Start-Sleep 1 }
 Check 'a new install has the setting turned on for it' $on
-$said = (Send @{ command = 'activity' }).activity | Where-Object { $_.detail -like 'Turned on by FocusGuard*' }
+$said = (Send @{ command = 'activity' }).activity | Where-Object { $_.detail -like 'Turned on by FocusCollie*' }
 Check 'a new install: Activity says FocusGuard turned it on, and where to turn it off' ("$(@($said)[0].detail)" -like '*Rules for apps*') "$(@($said)[0].detail)"
 $reply = Send @{ command = 'setAppRules'; enabled = $false }
 Start-Sleep 3
@@ -165,7 +165,7 @@ $onUs = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SrpV2\Exe\{11111111-2222-3333
 New-Item -Force $onUs | Out-Null
 Set-ItemProperty $onUs -Name Value -Value '<FilePathRule Id="11111111-2222-3333-4444-666666666666" Name="x" Description="" UserOrGroupSid="S-1-1-0" Action="Deny"><Conditions><FilePathCondition Path="%PROGRAMFILES%\FocusGuard\FocusGuard.Tray.exe" /></Conditions></FilePathRule>'
 $told = $null
-foreach ($try in 1..45) { $told = (Send @{ command = 'activity' }).activity | Where-Object { $_.itemName -eq 'Windows is set to block FocusGuard' }; if ($told) { break }; Start-Sleep 2 }
+foreach ($try in 1..45) { $told = (Send @{ command = 'activity' }).activity | Where-Object { $_.itemName -eq 'Windows is set to block FocusCollie' }; if ($told) { break }; Start-Sleep 2 }
 Check "a rule that refuses FocusGuard's own program: the parent is told" ($null -ne $told) "$(@($told)[0].detail)"
 Check "a rule that refuses FocusGuard's own program: it is taken out again" (-not (Test-Path $onUs))
 $app = Start-Process $blocked -ArgumentList '-n 9999 127.0.0.1' -WindowStyle Hidden -PassThru

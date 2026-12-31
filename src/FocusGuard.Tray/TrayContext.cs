@@ -1,4 +1,5 @@
 using FocusGuard.Core;
+using Microsoft.Win32;
 
 namespace FocusGuard.Tray;
 
@@ -36,8 +37,8 @@ internal sealed class TrayContext : ApplicationContext
 
         _icon = new NotifyIcon
         {
-            Icon = SystemIcons.Shield,
-            Text = "FocusGuard",
+            Icon = Theme.AppIcon,
+            Text = "FocusCollie",
             ContextMenuStrip = menu,
             Visible = true,
         };
@@ -48,7 +49,19 @@ internal sealed class TrayContext : ApplicationContext
         ShowIfUpdated();
         _poll.Tick += async (_, _) => await RefreshAsync();
         _poll.Start();
+        SystemEvents.SessionEnding += SayTurningOff;
         _ = RefreshAsync();
+    }
+
+    /// <summary>
+    /// Windows is closing this account to restart or turn off. The service hears of that later, often when the network is
+    /// already going, so it is told now and Windows waits for the answer.
+    /// </summary>
+    private static void SayTurningOff(object? sender, SessionEndingEventArgs e)
+    {
+        if (e.Reason != SessionEndReasons.SystemShutdown) return;
+        try { Task.Run(() => PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.TurningOff })).Wait(TimeSpan.FromSeconds(2.5)); }
+        catch (AggregateException) { } // The service says goodbye by itself as well.
     }
 
     /// <summary>After an update, says so once, so it's clear FocusGuard came back (as just an icon by the clock).</summary>
@@ -64,7 +77,7 @@ internal sealed class TrayContext : ApplicationContext
             Directory.CreateDirectory(dir);
             File.WriteAllText(file, version);
             if (last.Length > 0)
-                _icon.ShowBalloonTip(6000, "FocusGuard", $"Updated to version {version}. FocusGuard is running; it lives here by the clock.", ToolTipIcon.Info);
+                _icon.ShowBalloonTip(6000, "FocusCollie", $"Updated to version {version}. FocusCollie is running; it lives here by the clock.", ToolTipIcon.Info);
         }
         catch
         {
@@ -93,7 +106,7 @@ internal sealed class TrayContext : ApplicationContext
         {
             _learningTold = stamp; // Then it may be said again after signing in.
         }
-        _icon.ShowBalloonTip(10000, learning.Early ? Learning.ReadyTitle : "FocusGuard", Learning.Text(learning) + " Click the FocusGuard icon and then Parent sign-in to look.", ToolTipIcon.Info);
+        _icon.ShowBalloonTip(10000, learning.Early ? Learning.ReadyTitle : "FocusCollie", Learning.Text(learning) + " Click the FocusCollie shield by the clock and then Parent sign-in to look.", ToolTipIcon.Info);
     }
 
     private DateTime _openParentHandled = DateTime.UtcNow.AddMinutes(-2), _exampleHandled = DateTime.UtcNow.AddMinutes(-2);
@@ -142,8 +155,8 @@ internal sealed class TrayContext : ApplicationContext
         var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.Status, CoverUp = _pcCover is { IsDisposed: false, Visible: true } });
         if (!response.Ok || response.Status is null)
         {
-            _statusItem.Text = response.Error ?? "FocusGuard is not responding";
-            _icon.Text = "FocusGuard: not running";
+            _statusItem.Text = response.Error ?? "FocusCollie is not responding";
+            _icon.Text = "FocusCollie: not running";
             _day?.ShowStatus(null);
             _timeLeft.Set(new(), null); // Nothing closes while it isn't running.
             return;
@@ -161,14 +174,14 @@ internal sealed class TrayContext : ApplicationContext
         _historyItem.Text = _status.SearchWordsOn ? "Your parent can see which websites you visit and what you search for" : "Your parent can see which websites you visit";
         var text = Format.Status(_status);
         _statusItem.Text = text;
-        _icon.Text = Truncate("FocusGuard: " + text, 63);
+        _icon.Text = Truncate("FocusCollie: " + text, 63);
 
         var fresh = _status.RecentBlocks.Where(b => !b.Quiet && b.At > _lastSeenBlock).OrderBy(b => b.At).ToList();
         if (fresh.Count > 0)
         {
             _lastSeenBlock = fresh[^1].At;
             if (fresh.LastOrDefault(b => b.RuleId is null) is { } setup)
-                _icon.ShowBalloonTip(5000, "FocusGuard", Format.Block(setup), ToolTipIcon.Info); // blocking is off
+                _icon.ShowBalloonTip(5000, "FocusCollie", Format.Block(setup), ToolTipIcon.Info); // blocking is off
         }
         TellAboutLearning(_status.Learning);
         _stuckClose.Ask(_status.CloseNormally);
@@ -178,8 +191,8 @@ internal sealed class TrayContext : ApplicationContext
         if (_status.UpdatingTo is { } version && _updatingShown != version)
         {
             _updatingShown = version;
-            _icon.ShowBalloonTip(6000, "FocusGuard is updating",
-                $"Installing version {version}. FocusGuard will close and open again in about a minute.", ToolTipIcon.Info);
+            _icon.ShowBalloonTip(6000, "FocusCollie is updating",
+                $"Installing version {version}. FocusCollie will close and open again in about a minute.", ToolTipIcon.Info);
         }
         _parentForm?.ShowStatus(_status);
         ShowExampleIfSetupAsked();
@@ -419,15 +432,15 @@ internal sealed class TrayContext : ApplicationContext
     {
         const string text = "Sign out now? Anything you haven't saved in the open app will be lost.";
         var answer = _pcCover is { IsDisposed: false } cover
-            ? MessageBox.Show(cover, text, "FocusGuard", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning)
-            : MessageBox.Show(text, "FocusGuard", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
+            ? MessageBox.Show(cover, text, "FocusCollie", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning)
+            : MessageBox.Show(text, "FocusCollie", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
         if (answer == DialogResult.OK) StuckClose.SignOut();
     }
 
     private async Task AskAsync(string ruleId, string name, int minutes)
     {
         var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.AskForTime, RuleId = ruleId, Minutes = minutes });
-        _icon.ShowBalloonTip(4000, "FocusGuard",
+        _icon.ShowBalloonTip(4000, "FocusCollie",
             response.Ok ? $"Asked for {minutes} minutes of {name}. A parent can approve it." : response.Error ?? "Request failed",
             response.Ok ? ToolTipIcon.Info : ToolTipIcon.Warning);
     }
@@ -471,7 +484,7 @@ internal sealed class TrayContext : ApplicationContext
             using var create = new NewPinDialog();
             if (create.ShowDialog() != DialogResult.OK) return null;
             var set = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.SetPin, NewPin = create.NewPin });
-            if (!set.Ok) { MessageBox.Show(set.Error, "FocusGuard"); return null; }
+            if (!set.Ok) { MessageBox.Show(set.Error, "FocusCollie"); return null; }
             return create.NewPin;
         }
 
@@ -491,7 +504,7 @@ internal sealed class TrayContext : ApplicationContext
         _parentForm = new ParentForm(pin);
         _parentForm.FormClosed += (_, _) => _parentForm = null;
         _parentForm.Locked += (_, why) => _icon.ShowBalloonTip(6000, "Parent panel locked",
-            _status is { PinOff: true } ? why : $"{why} Click the FocusGuard icon, then Parent sign-in, and type the PIN to carry on where you left off.", ToolTipIcon.Info);
+            _status is { PinOff: true } ? why : $"{why} Click the FocusCollie shield by the clock, then Parent sign-in, and type the PIN to carry on where you left off.", ToolTipIcon.Info);
         _parentForm.ChildPageWanted += (child, status) =>
         {
             // The next status comes in a few seconds, and until then this one may not know a child who was just added.
@@ -510,6 +523,7 @@ internal sealed class TrayContext : ApplicationContext
     {
         if (disposing)
         {
+            SystemEvents.SessionEnding -= SayTurningOff;
             _poll.Dispose();
             _browsers.Dispose();
             _homework.Dispose();

@@ -238,7 +238,7 @@ public class ChildHomeworkTests
         Assert.StartsWith("You’re signed in. Getting your homework", ChildHomework.ProblemText(source, HomeworkStep.SignedIn));
         Assert.StartsWith("Checking GO 4 Schools", ChildHomework.ProblemText(source, HomeworkStep.Checking));
         Assert.StartsWith("You signed in, but GO 4 Schools asked again", ChildHomework.ProblemText(source, HomeworkStep.AskedAgain));
-        Assert.StartsWith("FocusGuard couldn’t get your homework", ChildHomework.ProblemText(source with { Problem = HomeworkProblem.NotRead }));
+        Assert.StartsWith("FocusCollie couldn’t get your homework", ChildHomework.ProblemText(source with { Problem = HomeworkProblem.NotRead }));
         Assert.Contains("A parent can allow it", ChildHomework.ProblemText(source with { ParentNeeded = true }, HomeworkStep.SignedIn));
         Assert.Null(ChildHomework.ProblemText(source with { Problem = null }));
     }

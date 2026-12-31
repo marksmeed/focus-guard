@@ -67,6 +67,21 @@ internal static class Program
         form.Size = form.MinimumSize;
         SaveWhole("now-changes-narrow");
         form.Size = size;
+        // For the website: blocking on, the usual groups, a parent email set (so no tip), the version being built.
+        var built = typeof(ParentForm).Assembly.GetName().Version!;
+        form.ShowStatus(status with
+        {
+            AppVersion = built.Revision > 0 ? built.ToString(4) : built.ToString(3), ParentEmailMasked = "m•••@example.com",
+            ClosedToday = 3, AskedToday = 1, Groups = AppGroups.AddUtilities(AppGroups.Ensure(new LimiterConfig())).Groups, UsedToday = new() { ["games"] = 1800 },
+        });
+        typeof(ParentForm).GetMethod("ShowMessage", BindingFlags.Instance | BindingFlags.NonPublic, new[] { typeof(bool), typeof(string) })!.Invoke(form, new object?[] { true, null });
+        var scale = form.DeviceDpi / 96f;
+        foreach (var (name, height) in new[] { ("now-website", 572), ("now-website-tall", 704) })
+        {
+            form.Size = new Size((int)(900 * scale), (int)(height * scale));
+            SaveWindow(name, form, check: false);
+        }
+        form.Size = size;
         form.ShowStatus(status);
         // Locked by a parent, with a long phone name, and the PIN box while the PIN is turned off.
         form.ShowStatus(status with { ParentLock = new ParentLock(DateTimeOffset.Now.AddDays(-1), "Alexandrina-Maximiliana’s iPhone"), PcAllowed = false });
@@ -129,7 +144,7 @@ internal static class Program
         };
         items.AddRange(new[] { "Capture", "Notes", "Scanner" }.Select(n => Item("Example " + n, "Example Audio Ltd", ProgramGuide.UnknownText, Advice.YouChoose, known: false)));
         items.Add(Item("Example Tool", "x", ProgramGuide.UnknownText, Advice.YouChoose, known: false) with { Company = null, Send = null });
-        items.Add(Item("Mozilla Firefox", "Mozilla Corporation", "A web browser. FocusGuard’s website rules don’t work in it.", Advice.YouChoose));
+        items.Add(Item("Mozilla Firefox", "Mozilla Corporation", "A web browser. FocusCollie’s website rules don’t work in it.", Advice.YouChoose));
         items.Add(Item("Example Data Collector", "Example Audio Ltd", ProgramGuide.NotFoundOutText, Advice.YouChoose, known: false) with { Known = true, Answered = true, Sent = true, Again = true });
         items.Add(Item("Device Platform", "HP Inc.", ProgramGuide.NotFoundOutText, Advice.YouChoose, known: false) with { Known = true, Answered = true, Sent = true, PcMaker = "HP", StaysOpen = true });
         // Less than a day ago, so that where each name waits a day, some still do.
@@ -254,6 +269,12 @@ internal static class Program
         AfterCheck("checked-found", 6, true, "apps");
         AfterCheck("checked-nothing", 0, true, "handling");
         AfterCheck("checked-not-signed-in", 0, false, "handling");
+        // Rules for websites, where every card's words must fit at every size.
+        form.ShowStatus(status with { WebsitesOn = true });
+        showPage.Invoke(form, new object[] { "webrules" });
+        Page("websites-rules-sized", "webrules");
+        form.ShowStatus(status with { WebsitesOn = true, NoAiAnswersReady = true });
+        Page("websites-rules-ai-sized", "webrules");
         form.ShowStatus(status with { ListsCheckedAt = DateTimeOffset.Now, Lists = new() { new("Known programs", 4, null), new("App groups", 3, DateTimeOffset.Now), new("School websites", 1, null) } });
         showPage.Invoke(form, new object[] { "about" });
         // No service here, so what it would answer.
@@ -311,7 +332,7 @@ internal static class Program
             SaveWindow(name, form, check: false);
         }
         form.Size = size;
-        using (var notRight = new ReportDialog("FocusGuard 0.9.0, Windows 10.0.26100.0\nNot right? A parent thinks a suggestion is wrong.\n\nProgram: Sound Helper\nSigned by: Example Audio Ltd\nWhat FocusGuard said: We don’t know this one yet.\nWhat it suggested: You choose\n", "1234", "Sound Helper"))
+        using (var notRight = new ReportDialog("FocusCollie 0.9.0, Windows 10.0.26100.0\nNot right? A parent thinks a suggestion is wrong.\n\nProgram: Sound Helper\nSigned by: Example Audio Ltd\nWhat FocusCollie said: We don’t know this one yet.\nWhat it suggested: You choose\n", "1234", "Sound Helper"))
         {
             notRight.Show();
             SaveWindow("not-right", notRight);
@@ -323,6 +344,11 @@ internal static class Program
         Save("phones-code");
         form.ShowStatus(status with { Phones = new() { new("a", "Mum's iPhone", DateTimeOffset.Now, true), new("b", "Dad's Pixel", DateTimeOffset.Now, false) } });
         Save("phones-list");
+        form.ShowStatus(status with { Phones = new() { new("a", "Mum's iPhone", DateTimeOffset.Now, true), new("b", "Dad's Pixel", DateTimeOffset.Now, false) }, SharedWith = new() { "LAPTOP-4F7K2Q9", "DESKTOP-STUDY" } });
+        Save("phones-shared");
+        form.Size = form.MinimumSize;
+        Save("phones-shared-narrow");
+        form.Size = size;
         showPage.Invoke(form, new object[] { "activity" });
         Save("activity");
         // Activity with repeats joined and a filter chosen.
@@ -564,7 +590,7 @@ internal static class Program
                 SaveWindow($"day-reward-{name}{(wide ? "-wide" : "")}", childs, check: false);
                 Check($"day-reward-{name}", (Control)typeof(DayWindow).GetField("_reward", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(childs)!);
             }
-        using (var report = new ReportDialog("FocusGuard 0.7.1, Windows 10.0.26100.0\nReport made 22 December 2026 10:00\nBlocking is on. Apps on no list are blocked.\n\nPrograms closed in the last 30 days: 1\n\nsndhelper.exe (Sound helper)\n  C:\\Program Files\\Sound Maker\\sndhelper.exe\n  Signed by: Sound Maker Ltd\n  Closed 14 times, last on 22 December 2026 09:12. Now: on no list.\n", "1234"))
+        using (var report = new ReportDialog("FocusCollie 0.7.1, Windows 10.0.26100.0\nReport made 22 December 2026 10:00\nBlocking is on. Apps on no list are blocked.\n\nPrograms closed in the last 30 days: 1\n\nsndhelper.exe (Sound helper)\n  C:\\Program Files\\Sound Maker\\sndhelper.exe\n  Signed by: Sound Maker Ltd\n  Closed 14 times, last on 22 December 2026 09:12. Now: on no list.\n", "1234"))
         {
             report.Show();
             Application.DoEvents();
@@ -799,6 +825,41 @@ internal static class Program
         {
             word.Show();
             SaveWindow("memorable-word", word);
+        }
+        // A Windows account for the parent: the card in Settings in each state, then its windows.
+        var someone = new ParentAccountInfo { Children = new() { "Sam" }, Phones = new() { "Mum’s iPhone" } };
+        var own = new ParentAccountInfo { Name = "Parent", Children = new() { "Sam" }, Phones = new() { "Mum’s iPhone" } };
+        showPage.Invoke(form, new object[] { "settings" });
+        foreach (var (name, info) in new[] { ("offer", someone), ("ordinary", new ParentAccountInfo { Cannot = ParentAccounts.Cannot(new LimiterConfig(), Array.Empty<WindowsAccount>()) }),
+            ("restart", own with { RestartNeeded = true }), ("on", own), ("waiting", own with { ResetAt = DateTimeOffset.Now.AddHours(20) }) })
+        {
+            form.ShowParentAccount(info);
+            ((ScrollableControl)pages["settings"]).AutoScrollPosition = new Point(0, 400);
+            SaveWindow($"settings-account-{name}", form, check: false);
+            Check($"settings-account-{name}", pages["settings"]);
+        }
+        using (var make = new ParentAccountDialog(someone with { Others = new() { "Mum" } }, _ => Task.FromResult(IpcResponse.Success())))
+        {
+            make.Show();
+            SaveWindow("account-make", make);
+            make.ShowAsking(true);
+            SaveWindow("account-make-phone", make);
+        }
+        using (var restart = new ParentAccountRestartDialog(own))
+        {
+            restart.Show();
+            SaveWindow("account-restart", restart);
+        }
+        foreach (var (name, info, open) in new (string, ParentAccountInfo, Action<ParentAccountManageDialog>)[]
+        {
+            ("change", own, d => d.ShowChoices()), ("undo", own, d => d.ShowUndo()), ("forgot", own, d => d.ShowForgotten()), ("forgot-no-word", own with { NoEmailWay = "No memorable word is set." }, d => d.ShowForgotten()),
+            ("forgot-waiting", own with { ResetAt = DateTimeOffset.Now.AddHours(20) }, d => d.ShowForgotten()), ("forgot-ready", own with { ResetAt = DateTimeOffset.Now, ResetReady = true }, d => d.ShowForgotten()), ("forgot-code", own, d => d.ShowCode("")),
+        })
+        {
+            using var manage = new ParentAccountManageDialog(info, _ => Task.FromResult(IpcResponse.Success()));
+            manage.Show();
+            open(manage);
+            SaveWindow($"account-{name}", manage);
         }
         using (var auth = new AuthenticatorDialog("JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", Authenticator.Link("JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", "SAM-PC"), _ => Task.FromResult<string?>(null)))
         {

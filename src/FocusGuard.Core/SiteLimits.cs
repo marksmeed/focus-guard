@@ -43,7 +43,7 @@ public static class SiteLimits
         saved = limit with { Site = site, Name = name };
         var entry = saved;
         var limits = config.SiteLimits.Any(l => l.Site == site) ? config.SiteLimits.Select(l => l.Site == site ? entry : l).ToList() : config.SiteLimits.Append(entry).ToList();
-        if (limits.Count > Most) throw new ArgumentException("That is as many as FocusGuard can keep. Remove one first.");
+        if (limits.Count > Most) throw new ArgumentException("That is as many as FocusCollie can keep. Remove one first.");
         return config with { SiteLimits = limits.OrderBy(l => l.Name, StringComparer.OrdinalIgnoreCase).ToList() };
     }
 

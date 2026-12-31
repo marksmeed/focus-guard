@@ -182,7 +182,7 @@ internal sealed class AddHomeworkDialog : StyledDialog
 
     /// <param name="send">Sends it, and gives back what went wrong.</param>
     public AddHomeworkDialog(Func<IpcRequest, Task<string?>> send, string child)
-        : base("FocusGuard", "Add homework", Theme.Glyph.Book, Theme.Accent, Theme.AccentLight)
+        : base("FocusCollie", "Add homework", Theme.Glyph.Book, Theme.Accent, Theme.AccentLight)
     {
         StartPosition = FormStartPosition.CenterParent;
         _due.MinDate = DateTime.Today;

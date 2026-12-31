@@ -18,7 +18,7 @@ public static class SiteCatalog
     private static KnownSite In(string group, string id, string name, params string[] domains) => new(id, name, group, domains);
 
     /// <summary>Raise this when adding a site here, and give the new site the same number as its <see cref="KnownSite.Since"/>.</summary>
-    public const int Edition = 2;
+    public const int Edition = 3;
 
     public static IReadOnlyList<KnownSite> All { get; } = new[]
     {
@@ -38,7 +38,8 @@ public static class SiteCatalog
         Always("mathswatch", "MathsWatch", "mathswatch.co.uk", "mathswatch.com"),
         Always("tt-rock-stars", "Times Tables Rock Stars", "ttrockstars.com", "mathscircle.com"),
         Always("gov-uk", "GOV.UK", "gov.uk"),
-        Always("focusguard", "FocusGuard", "focusguard.uk"),
+        Always("focusguard", "FocusCollie updates", "focusguard.uk"),
+        Always("focuscollie", "FocusCollie", "focuscollie.uk", "focuscollie.co.uk", "focuscollie.com") with { Since = 3 },
 
         // Schools use Google Sites too, but it is best known to children for "unblocked games".
         new KnownSite("google-sites", "Google Sites (often used for games)", null, new[] { "sites.google.com" }, Blocked: true),

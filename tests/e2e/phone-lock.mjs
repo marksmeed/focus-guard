@@ -98,6 +98,33 @@ try {
     check(`"${words}" ends a pause`, !!done(s) && !s.maintenanceUntil);
     if (key === 'lock-pc') { await row('unlock-pc', 'Unlock the PC'); await typePin(); await until(s => !s.parentLock); }
   }
+
+  // Rules from another PC. The phone app's own code sends them, for a second PC that is made up.
+  const shared = await page.evaluate(async other => {
+    const { loadPcs, poll, send } = await import('./link.js');
+    const { pack } = await import('./rules.js');
+    const pc = (await loadPcs())[0], out = {};
+    const until = async test => { for (let i = 0; i < 40; i++) { await poll(pc); if (test()) return true; await new Promise(r => setTimeout(r, 500)); } return false; };
+    const told = async command => { const id = await send(pc, command); let result; await until(() => result = pc.data.now.results.find(r => r.id === id)); return result; };
+    const set = 'S'.repeat(22);
+    out.start = await told({ do: 'shareRules', set, pcs: [{ id: other, name: 'LAPTOP' }] });
+    out.sent = await until(() => pc.data.rules?.set === set);
+    const { parts, prints } = pc.data.rules;
+    const groups = parts.groups.map(g => g.id === 'games' ? { ...g, dailyLimitMinutes: 45 } : g);
+    const use = async (change, saw) => told({ do: 'useRules', set, newRules: await pack(change), saw });
+    out.old = await use({ groups, notice: 20 }, { groups: prints.groups, notice: 'old' });
+    out.used = await use({ groups, notice: 20 }, { groups: prints.groups, notice: prints.notice });
+    return out;
+  }, 'L'.repeat(22));
+  check('This PC can have the same rules as another', shared.start?.ok && shared.sent, JSON.stringify(shared));
+  check('A yes from before a newer change changes nothing', shared.old?.ok === false, JSON.stringify(shared));
+  s = await status();
+  check('Rules from another PC are used', shared.used?.ok && s.groups.find(g => g.id === 'games')?.dailyLimitMinutes === 45 && s.sharedWith?.[0] === 'LAPTOP', JSON.stringify(shared));
+  await row('pin-off', 'PC PIN turned off'); // The check above left it off.
+  await typePin();
+  await until(s => !s.pinOff);
+  check('Sharing cannot be stopped without the PIN', !(await ask({ command: 'stopSharing' })).ok && (await status()).sharedWith?.length === 1);
+  check('The PIN stops it, and the rules stay', (await ask({ command: 'stopSharing', pin: PIN })).ok && !(await status()).sharedWith?.length && (await status()).groups.find(g => g.id === 'games')?.dailyLimitMinutes === 45);
 } catch (e) {
   check('The checks ran to the end', false, `${e.message}\n${(await page.innerText('body').catch(() => '')).slice(0, 600)}`);
 }

@@ -91,6 +91,28 @@ public static class IpcCommands
     public const string SetAuthenticator = "setAuthenticator";
     /// <summary>Set the memorable word (Word), or remove it (empty). Needs the PIN.</summary>
     public const string SetWord = "setWord";
+    /// <summary>About a Windows account of the parent's own (<see cref="ParentAccounts"/>): what there is, or what would change. Needs the PIN.</summary>
+    public const string ParentAccountInfo = "parentAccountInfo";
+    /// <summary>
+    /// Make one (AccountName, Password) and make the limited administrators ordinary users. Needs the PIN, and to be sent from
+    /// an administrator's account. With a phone connected it first gives an AccountAskId; once a parent has allowed that on a
+    /// phone, send the same again with it as Code.
+    /// </summary>
+    public const string MakeParentAccount = "makeParentAccount";
+    /// <summary>What a parent said about AccountAskId (Code): see PinAnswer. No PIN.</summary>
+    public const string ParentAccountAnswer = "parentAccountAnswer";
+    /// <summary>Allow it (Code). Only from a phone.</summary>
+    public const string AllowParentAccount = "allowParentAccount";
+    /// <summary>Turn it down, or stop asking. From a phone, or with the PIN.</summary>
+    public const string RefuseParentAccount = "refuseParentAccount";
+    /// <summary>Make them administrators again. Needs the PIN, and the parent account's password (Password) unless it is sent by a program running as administrator.</summary>
+    public const string UndoParentAccount = "undoParentAccount";
+    /// <summary>Set its password (Password). Only from a phone, or with the emailed code (Code) and memorable word (Word) after StartParentPassword. At the PC it needs the PIN as well.</summary>
+    public const string SetParentPassword = "setParentPassword";
+    /// <summary>For a parent without a phone: with the memorable word (Word), starts a 24 hour wait. After that, emails the code. Needs the PIN.</summary>
+    public const string StartParentPassword = "startParentPassword";
+    /// <summary>Stops that. Needs the PIN, or comes from a phone.</summary>
+    public const string CancelParentPassword = "cancelParentPassword";
     /// <summary>Forgot PIN: set a new PIN (NewPin) with the memorable word (Word). No PIN.</summary>
     public const string ResetPinWithWord = "resetPinWithWord";
     /// <summary>Forgot PIN: a parent allows the new PIN typed at the PC (Code: its id). Only from a connected phone.</summary>
@@ -156,10 +178,14 @@ public static class IpcCommands
     public const string PairPhone = "pairPhone";
     /// <summary>Disconnect a phone (PhoneId). Needs the PIN.</summary>
     public const string RemovePhone = "removePhone";
+    /// <summary>This PC stops having the same rules as others (see <see cref="SharedRules"/>), and keeps the ones it has. Needs the PIN.</summary>
+    public const string StopSharing = "stopSharing";
     /// <summary>The tray says which websites are open (Sites), and gets back which to close. No PIN: it can't loosen anything.</summary>
     public const string SitesOpen = "sitesOpen";
     /// <summary>The tray says it is still running and looking at the browsers. No PIN.</summary>
     public const string TrayAlive = "trayAlive";
+    /// <summary>The tray says that Windows is closing its account to restart or turn off. Answered once the phones' server knows. No PIN.</summary>
+    public const string TurningOff = "turningOff";
     /// <summary>From Firefox's extension (<see cref="FirefoxLink"/>): may this page (Sites) open? No PIN.</summary>
     public const string FirefoxPage = "firefoxPage";
     /// <summary>From Firefox's extension: the pages open in its tabs (Sites, BackgroundSites, Searches). Gets back which to close. No PIN.</summary>
@@ -247,6 +273,10 @@ public sealed record IpcRequest
     public string? Code { get; init; }
     /// <summary>For SetWord and ResetPinWithWord.</summary>
     public string? Word { get; init; }
+    /// <summary>For MakeParentAccount: the name of the parent's Windows account.</summary>
+    public string? AccountName { get; init; }
+    /// <summary>For the parent's Windows account. Never kept or written to a log.</summary>
+    public string? Password { get; init; }
     /// <summary>For ResetPin and SetAuthenticator: the code showing in the parent's authenticator app.</summary>
     public string? AuthCode { get; init; }
     /// <summary>For RequestPinReset: the parent can't use a connected phone or authenticator app.</summary>
@@ -366,7 +396,11 @@ public sealed record IpcResponse
     public string? SecretLink { get; init; }
     /// <summary>For ResetPin: the new PIN is waiting for a parent to allow it on a phone, under this id.</summary>
     public string? PinAskId { get; init; }
-    /// <summary>For PinResetAnswer.</summary>
+    /// <summary>For MakeParentAccount: waiting for a parent to allow it on a phone, under this id.</summary>
+    public string? AccountAskId { get; init; }
+    /// <summary>For ParentAccountInfo, and after a change to it.</summary>
+    public ParentAccountInfo? ParentAccount { get; init; }
+    /// <summary>For PinResetAnswer and ParentAccountAnswer.</summary>
     public PinAnswer? PinAnswer { get; init; }
     public List<SentSite>? SentSites { get; init; }
     /// <summary>For Antivirus, SetAntivirusPassword and AntivirusNewsSeen.</summary>
@@ -609,12 +643,18 @@ public sealed record StatusInfo
     public bool AuthenticatorOn { get; init; }
     /// <summary>A memorable word is set for Forgot PIN.</summary>
     public bool WordSet { get; init; }
+    /// <summary>The parent has a Windows account of their own, so the child's is an ordinary one.</summary>
+    public bool ParentAccountOn { get; init; }
     /// <summary>When a code will be enough by itself, if that wait has been started.</summary>
     public DateTimeOffset? PinResetAt { get; init; }
     /// <summary>That time has come, by the service's clock (Windows' own may be wrong).</summary>
     public bool PinResetReady { get; init; }
     /// <summary>A new PIN typed at the PC with the right code, waiting for a parent to allow it on a phone.</summary>
     public PinAsk? PinAsk { get; init; }
+    /// <summary>A Windows account for the parent, waiting for a parent to allow it on a phone.</summary>
+    public AccountAsk? AccountAsk { get; init; }
     /// <summary>Parents' phones that can control this PC.</summary>
     public List<PhoneSummary> Phones { get; init; } = new();
+    /// <summary>The names of the PCs that have the same rules as this one.</summary>
+    public List<string> SharedWith { get; init; } = new();
 }

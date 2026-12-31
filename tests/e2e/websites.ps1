@@ -136,7 +136,7 @@ public static class DebugMessages {
                 Marshal.Copy(IntPtr.Add(view, 4), bytes, 0, bytes.Length);
                 var end = Array.IndexOf(bytes, (byte)0);
                 var text = Encoding.Default.GetString(bytes, 0, end < 0 ? bytes.Length : end).Trim();
-                if (text.StartsWith("FocusGuard")) Lines.Enqueue(DateTime.UtcNow.ToString("HH:mm:ss.f ") + text);
+                if (text.StartsWith("FocusGuard") || text.StartsWith("FocusCollie")) Lines.Enqueue(DateTime.UtcNow.ToString("HH:mm:ss.f ") + text);
             }
         }) { IsBackground = true }.Start();
     }
@@ -662,6 +662,14 @@ Check 'Google Sites: one whose name starts the same is closed' 60 {
 Write-Host "      it was open first: $seen"
 Check 'Google Sites: the allowed one stays open' 1 { GoogleSite 'focusguard-test' }
 OpenTabs
+# When a tab's close button can't be used, the browser is asked itself, by the number of its "Close tab" command.
+Add-Type -Name Ask -Namespace Win32 -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);'
+$before = @(Tabs | ForEach-Object id)
+Open 'about:blank'
+Check 'Closing a tab: another one opens' 20 { @(Tabs | Where-Object id -notin $before).Count -eq 1 }
+Start-Sleep 2
+Get-Process chrome | Where-Object MainWindowTitle | Select-Object -First 1 | ForEach-Object { [Win32.Ask]::PostMessage($_.MainWindowHandle, 0x111, [IntPtr] 34015, [IntPtr]::Zero) | Out-Null }
+Check 'Closing a tab: the browser closes only the one showing when asked' 20 { $now = @(Tabs | ForEach-Object id); $now.Count -eq $before.Count -and -not ($now | Where-Object { $_ -notin $before }) }
 
 # The parent's list of websites visited, with one opened in a private window.
 Send @{ command = 'setSiteGroup'; site = 'private.test'; group = 'Always' } | Out-Null
@@ -732,8 +740,8 @@ Check 'Locked for two minutes: the browser stays open' 1 { @(Tabs).Count -ge $ta
 Check 'Tampering: ending the tray again and again closes the browser' 90 { Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force; -not (Get-Process msedge -ErrorAction SilentlyContinue | Where-Object MainWindowTitle) }
 Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
 
-# Google without AI answers. Our own extension isn't in the store yet, so the workflow puts another one's id in the list, one of Google's own.
-$forced = 'aapbdbdomjkkjkaonfhkkikfgjllcleb'
+# Google without AI answers, with our own extension from Chrome's store.
+$forced = (Get-Content (Join-Path $PSScriptRoot '../../src/FocusGuard.Core/ai-sites.json') -Raw | ConvertFrom-Json).extension
 $installKey = 'HKLM:\SOFTWARE\Policies\Google\Chrome\ExtensionInstallForcelist'
 $forcedKey = "HKLM:\SOFTWARE\Policies\Google\Chrome\3rdparty\extensions\$forced\policy"
 function ForcedInstalled { [bool](Get-ChildItem (Join-Path $userData "Default\Extensions\$forced") -ErrorAction SilentlyContinue) }
@@ -761,6 +769,8 @@ Start-Sleep 10
 Check 'No AI answers: Google stays open to Chrome' 1 { PlainAllowed }
 Open 'https://www.google.com/search?q=volcano'
 Check 'No AI answers: Google opens in Chrome' 40 { Tabs | Where-Object { $_.url -match '^https://www\.google\.com/' -and $_.title -and $_.title -notmatch '^(www\.)?google\.com$' } }
+Check 'No AI answers: Google shows its plain list of websites' 5 { Tabs | Where-Object url -match '^https://www\.google\.com/.*udm(=|%3D|%253D)14' }
+OpenTabs
 Set-ItemProperty (Split-Path $installKey) -Name ExtensionSettings -Value "{`"$forced`":{`"installation_mode`":`"blocked`"}}"
 Check 'No AI answers: changed settings for extensions are put right' 5 { (SafeSetting 'ExtensionSettings') -match 'force_installed' -and (SafeSetting 'ExtensionSettings') -notmatch 'blocked' }
 Remove-ItemProperty $forcedKey -Name WebResultsOnly

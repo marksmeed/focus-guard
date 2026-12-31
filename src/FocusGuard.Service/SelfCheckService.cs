@@ -78,10 +78,10 @@ public sealed class SelfCheckService : BackgroundService
         foreach (var id in failing)
         {
             if (id == SelfCheck.Start) _runtime.AlertStartBlocked();
-            else if (SelfCheck.Alert(id) is { } what) _runtime.Alert("self-check-" + id, "FocusGuard", $"{what} {_runtime.WhyStopped()}", TimeSpan.FromDays(1));
+            else if (SelfCheck.Alert(id) is { } what) _runtime.Alert("self-check-" + id, "FocusCollie", $"{what} {_runtime.WhyStopped()}", TimeSpan.FromDays(1));
         }
         if (works.Any(id => id == SelfCheck.Start || SelfCheck.Alert(id) is not null))
-            _runtime.Alert("self-check-works", "FocusGuard", "What was stopping FocusGuard has gone, and it works properly again.", TimeSpan.FromHours(1));
+            _runtime.Alert("self-check-works", "FocusCollie", "What was stopping FocusCollie has gone, and it works properly again.", TimeSpan.FromHours(1));
     }
 
     /// <summary>Looks for newer lists, which come from the same place as updates. Otherwise the last regular look counts.</summary>
@@ -157,7 +157,7 @@ public sealed class SelfCheckService : BackgroundService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _log.LogWarning(ex, "The self-check couldn't replace a file in FocusGuard's folder");
+            _log.LogWarning(ex, "The self-check couldn't replace a file in FocusCollie's folder");
             return false;
         }
         finally

@@ -79,7 +79,7 @@ public static class Win {
   public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(150); mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero); }
   public static IntPtr Find(string title) { var all = FindAll(title); return all.Count > 0 ? all[0] : IntPtr.Zero; }
   // Every visible top-level window with this exact caption. Both the "locks soon" warning and the PIN prompt are
-  // captioned "FocusGuard", so the caller picks the right one by what it contains.
+  // captioned "FocusCollie", so the caller picks the right one by what it contains.
   public static List<IntPtr> FindAll(string title) {
     var found = new List<IntPtr>();
     EnumWindows((h, p) => {
@@ -97,7 +97,7 @@ function Until([int] $seconds, [scriptblock] $test) {
     return $false
 }
 # Searches every window with this caption for a control whose name matches, so the warning and the PIN prompt (both
-# captioned "FocusGuard") don't get mixed up.
+# captioned "FocusCollie") don't get mixed up.
 function Named([string] $title, [string] $like) {
     foreach ($window in [Win]::FindAll($title)) {
         $el = $ui::FromHandle($window).FindAll('Descendants', $all) | Where-Object { $_.Current.Name -like $like -and $_.Current.BoundingRectangle.Width -gt 0 } | Select-Object -First 1
@@ -111,9 +111,9 @@ function Press([string] $title, [string] $like, [int] $seconds = 20) {
     [Win]::Click([int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2))
     Start-Sleep 1
 }
-# The PIN prompt is the "FocusGuard" window that has a text box; the warning behind it has none.
+# The PIN prompt is the "FocusCollie" window that has a text box; the warning behind it has none.
 function PinBox {
-    foreach ($window in [Win]::FindAll('FocusGuard')) {
+    foreach ($window in [Win]::FindAll('FocusCollie')) {
         $edit = $ui::FromHandle($window).FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)))
         if ($edit) { return $edit }
     }
@@ -183,7 +183,7 @@ if ($Cover) {
     Check 'A blocked app that will not close brings a warning that names it' 120 { $t = PcTime; $t.stuckApp -eq $appName -and -not $t.signedInOutside }
     Start-Sleep 3
     Picture 'stuck-warning'
-    Check 'The warning window names the app' 5 { $null -ne (Named 'FocusGuard' $warnTitle) }
+    Check 'The warning window names the app' 5 { $null -ne (Named 'FocusCollie' $warnTitle) }
     Check 'The program keeps running meanwhile' 1 { -not $app.HasExited }
     $locks = LocksSeen
     Check 'The screen locks when the minute is up' 90 { LockedSince $locks }
@@ -204,12 +204,12 @@ else {
     Check 'A blocked app that will not close brings a warning that names it' 120 { $t = PcTime; $t.stuckApp -eq $appName -and -not $t.signedInOutside }
     Start-Sleep 3
     Picture 'stuck-warning'
-    Check 'The warning window names the app' 5 { $null -ne (Named 'FocusGuard' $warnTitle) }
+    Check 'The warning window names the app' 5 { $null -ne (Named 'FocusCollie' $warnTitle) }
     Check 'The program keeps running meanwhile' 1 { -not $app.HasExited }
 
     $keysWork = $true
     try {
-        Press 'FocusGuard' 'Parent is here'
+        Press 'FocusCollie' 'Parent is here'
         if (-not (Until 15 { $script:box = PinBox; $null -ne $script:box })) { throw 'The PIN was not asked for' }
         Start-Sleep 1
         $b = $script:box.Current.BoundingRectangle

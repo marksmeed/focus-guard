@@ -172,7 +172,7 @@ public static class ChildHomework
 
     // ---------- What a parent chooses ----------
 
-    public const string TurnOffQuestion = "Turn off the homework list? Everything on it is deleted from this PC, including homework your child typed in, and FocusGuard signs out of the school’s websites. The homework on those websites stays.";
+    public const string TurnOffQuestion = "Turn off the homework list? Everything on it is deleted from this PC, including homework your child typed in, and FocusCollie signs out of the school’s websites. The homework on those websites stays.";
 
     public static LimiterConfig SetOn(LimiterConfig config, bool on) =>
         config with { HomeworkList = on ? (config.HomeworkList ?? new()) with { On = true } : null };
@@ -182,7 +182,7 @@ public static class ChildHomework
     {
         if (config.HomeworkList is not { On: true } list) throw new ArgumentException("Turn the homework list on first.");
         if (!HasChild(list, child)) throw new ArgumentException(NoChild);
-        var provider = providers.Find(id) ?? throw new ArgumentException("FocusGuard doesn’t know that website.");
+        var provider = providers.Find(id) ?? throw new ArgumentException("FocusCollie doesn’t know that website.");
         if (provider.IsReminder && (day is not { } chosen || !Enum.IsDefined(chosen))) throw new ArgumentException("Choose the day it is due.");
         var before = list.Sources.FirstOrDefault(s => s.Id == id && s.Child == child);
         var source = new HomeworkSource
@@ -227,7 +227,7 @@ public static class ChildHomework
     }
 
     public static string RemoveChildQuestion(HomeworkChild child) =>
-        $"Remove {child.Name} from the homework list? Their homework is deleted from this PC, including what they typed in, and FocusGuard signs out of their school’s websites. The homework on those websites stays.";
+        $"Remove {child.Name} from the homework list? Their homework is deleted from this PC, including what they typed in, and FocusCollie signs out of their school’s websites. The homework on those websites stays.";
 
     public static LimiterConfig RemoveChild(LimiterConfig config, string? id)
     {
@@ -440,7 +440,7 @@ public static class ChildHomework
         return source.Problem switch
         {
             HomeworkProblem.SignIn => at is null ? "Not signed in yet." : $"Needs signing in to again. {at}.",
-            HomeworkProblem.NotRead => $"It couldn’t be read just now. FocusGuard tries again by itself.{(at is null ? "" : $" {at}.")}",
+            HomeworkProblem.NotRead => $"It couldn’t be read just now. FocusCollie tries again by itself.{(at is null ? "" : $" {at}.")}",
             _ => at is null ? "Not checked yet." : $"Working. {at}.",
         };
     }
@@ -468,8 +468,8 @@ public static class ChildHomework
         if (step == HomeworkStep.Checking) return $"Checking {name} for your homework, which can take a minute.";
         return source switch
         {
-            { Problem: HomeworkProblem.SignIn } when step == HomeworkStep.AskedAgain => $"You signed in, but {name} asked again when FocusGuard went to get your homework. Try once more, and tell a parent if it keeps happening.",
-            { Problem: HomeworkProblem.NotRead, CheckedAt: null } => $"FocusGuard couldn’t get your homework from {name} yet. It tries again by itself, or you can press Try again.",
+            { Problem: HomeworkProblem.SignIn } when step == HomeworkStep.AskedAgain => $"You signed in, but {name} asked again when FocusCollie went to get your homework. Try once more, and tell a parent if it keeps happening.",
+            { Problem: HomeworkProblem.NotRead, CheckedAt: null } => $"FocusCollie couldn’t get your homework from {name} yet. It tries again by itself, or you can press Try again.",
             { Problem: HomeworkProblem.SignIn, CheckedAt: null } => $"Sign in to {name} to see your homework {(source.Provider.Reading?.Lessons is null ? "" : "and lessons ")}from there.",
             { Problem: HomeworkProblem.SignIn } => $"{name} needs you to sign in again. There may be newer homework that isn’t on this list yet.",
             { Problem: HomeworkProblem.NotRead } => $"{name} couldn’t be checked. There may be newer homework that isn’t on this list yet.",
