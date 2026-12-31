@@ -291,6 +291,7 @@ async function release() {
     await sleep(1000);
   }
   shell('input keyevent KEYCODE_ENTER');
+  await tapOn(/^Just use the PIN$/, 10); // Asked where a fingerprint is set up on the phone, as the part before this does.
   check('Release: a PIN can be chosen, and every part answers', await until(() => /This PC is made up/.test(screen())), screen().replaceAll(/<node[^>]* text="([^"]*)"[^>]*>/g, '$1 ').slice(0, 800));
   await picture('18-release');
   shell(`am force-stop ${APP}`);
