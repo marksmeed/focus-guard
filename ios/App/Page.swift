@@ -31,7 +31,9 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         Task { await open() }
     }
 
+    /// iOS can start an app before the phone is unlocked, when the keys can't be read and it would look like a new install.
     private func open() async {
+        while !UIApplication.shared.isProtectedDataAvailable { try? await Task.sleep(nanoseconds: 300_000_000) }
         await tellAlerts()
         view.load(URLRequest(url: Self.home))
     }
@@ -85,7 +87,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// iOS can stop the page to save memory. It opens again, locked.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         started = false
-        webView.load(URLRequest(url: Self.home))
+        Task { await open() }
     }
 }
 

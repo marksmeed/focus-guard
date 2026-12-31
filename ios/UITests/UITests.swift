@@ -7,7 +7,7 @@ final class UITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-installed", "NO"] // Link.swift then clears what an earlier test left, as for a new install.
+        app.launchArguments = ["-fresh"] // Link.swift then clears what an earlier test left, as for a new install.
     }
 
     private func openAgain() {

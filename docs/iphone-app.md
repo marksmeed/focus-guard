@@ -51,7 +51,8 @@ These can only be tried on a real iPhone: alerts from Apple, Face ID with a real
 ## Sending a test copy to TestFlight
 
 `.github/workflows/testflight.yml` does this on GitHub when the number in `ios/build-number.txt` goes up. Apple takes each number once.
-The copy goes only to the testers named in App Store Connect. It needs these secrets in the repository's settings:
+The copy goes only to the testers named in App Store Connect. It needs these secrets in the repository's `app-store` environment, which only the
+branch named in the workflow may use:
 
 | Secret | What it is |
 | --- | --- |

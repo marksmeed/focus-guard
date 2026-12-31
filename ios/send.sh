@@ -1,10 +1,8 @@
 #!/bin/bash
-# Builds the app, has Apple sign it, and sends it to App Store Connect, where it is ready for TestFlight:  ios/upload.sh <folder> <build number>
+# Has Apple sign what archive.sh built, and sends it to App Store Connect, where it is ready for TestFlight:  ios/send.sh <folder>
 # Needs APPLE_KEY (the text of the key file), APPLE_KEY_ID, APPLE_ISSUER and APPLE_TEAM. Nobody but the testers named there gets the app from this.
 set -euo pipefail
-work=$1 here=$(cd "$(dirname "$0")" && pwd)
-node "$here/apple.mjs"
-"$here/archive.sh" "$work" "$2" "$APPLE_TEAM"
+work=$1
 
 (umask 077; printf '%s\n' "$APPLE_KEY" > "$work/key.p8")
 trap 'rm -f "$work/key.p8"' EXIT

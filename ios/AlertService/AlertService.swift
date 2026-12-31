@@ -35,7 +35,7 @@ final class AlertService: UNNotificationServiceExtension {
     }
 
     static func open(_ info: [AnyHashable: Any]) -> Alert? {
-        guard let text = info["sealed"] as? String, let sealed = Base64Url.decode(text), let keys = AlertKeys.load(), let own = try? keys.privateKey(),
+        guard let text = info["sealed"] as? String, let sealed = Base64Url.decode(text), let keys = try? AlertKeys.load(), let own = try? keys.privateKey(),
               let plain = try? Sealing.openAlert(sealed, with: own, auth: keys.auth) else { return nil }
         return try? JSONDecoder().decode(Alert.self, from: plain)
     }

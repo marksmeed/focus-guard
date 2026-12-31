@@ -20,7 +20,7 @@ final class Link {
     private let relay: URL
     private let web: URLSession
 
-    init() {
+    init() throws {
         var address = "https://focusguard.uk/api/relay.php"
         #if DEBUG
         address = ProcessInfo.processInfo.environment["RELAY"] ?? address
@@ -32,20 +32,29 @@ final class Link {
         settings.urlCache = nil
         web = URLSession(configuration: settings)
 
-        // The Keychain outlives an app that is deleted, and what it held must not come back with the app.
-        if !UserDefaults.standard.bool(forKey: "installed") {
+        // The Keychain outlives an app that is deleted, and what it held must not come back with the app. The mark is a file and
+        // not a setting, because settings can read as empty before the phone's first unlock.
+        let own = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        var mark = own.appendingPathComponent("installed")
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-fresh") { try? FileManager.default.removeItem(at: mark) }
+        #endif
+        if !FileManager.default.fileExists(atPath: mark.path) {
             Keychain.deleteAll()
             try? FileManager.default.removeItem(at: folder)
             _ = Shared.folder("pcs")
-            UserDefaults.standard.set(true, forKey: "installed")
+            try Data().write(to: mark, options: .noFileProtection)
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try mark.setResourceValues(values)
         }
-        load()
+        try load()
     }
 
-    private func load() {
+    private func load() throws {
         for file in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where file.pathExtension == "json" {
             guard let data = try? Data(contentsOf: file), let pc = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let id = pc["id"] as? String,
-                  let kept = Keychain.get("pc.\(id)"), let keys = try? JSONDecoder().decode(Secrets.self, from: kept) else { continue }
+                  let kept = try Keychain.get("pc.\(id)"), let keys = try? JSONDecoder().decode(Secrets.self, from: kept) else { continue }
             pcs[id] = pc
             secrets[id] = keys
         }

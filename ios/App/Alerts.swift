@@ -31,7 +31,7 @@ final class Alerts {
 
     /// Nil when there isn't one yet and it isn't to be made.
     func address(make: Bool) async throws -> [String: String]? {
-        guard make || (token != nil && AlertKeys.load() != nil) else { return nil }
+        guard try make || (token != nil && AlertKeys.load() != nil) else { return nil }
         let token = try await appleToken()
         let keys = try AlertKeys.load() ?? AlertKeys.make()
         return ["endpoint": Self.apple + token.map { String(format: "%02x", $0) }.joined(),
