@@ -48,7 +48,7 @@ async function stored(mode, use, store = 'pcs') {
   });
 }
 export const loadPcs = () => stored('readonly', s => s.getAll());
-const savePc = ({ line, lineWorks, ...pc }) => stored('readwrite', s => s.put({ ...pc, data: { ...pc.data, preview: undefined } })); // Pictures of websites aren't kept on the phone.
+export const savePc = ({ line, lineWorks, ...pc }) => stored('readwrite', s => s.put({ ...pc, data: { ...pc.data, preview: undefined } })); // Pictures of websites aren't kept on the phone.
 const deletePc = id => stored('readwrite', s => s.delete(id));
 /** For the app's own settings (see lock.js). Kept beside the keys, so one can't be cleared without the other. */
 export const appStore = {
@@ -216,7 +216,8 @@ async function sendNow(pc, command) {
   const id = randomId(6);
   pc.n = Math.max(pc.n + 1, Math.round(Date.now() + (pc.clock ?? 0)));
   await savePc(pc); // Saved first, so a number is never used twice.
-  await call('phone.send', { ...login(pc), body: await seal(pc.up, `up|${pc.id}|${pc.phone}`, { ...command, id, n: pc.n }) });
+  const rules = command.do === 'useRules' || undefined; // Longer than the rest, and kept for a PC that is off.
+  await call('phone.send', { ...login(pc), rules, body: await seal(pc.up, `up|${pc.id}|${pc.phone}`, { ...command, id, n: pc.n }) });
   return id;
 }
 

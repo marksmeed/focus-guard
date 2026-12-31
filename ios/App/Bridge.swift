@@ -29,6 +29,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
         case "pcs": return link.all()
         case "pair": return try await link.pair(pc: text("pc"), secret: text("secret"), pcPublic: text("pcPublic"), name: text("name"))
         case "poll": return try await link.poll(text("pc"), line: asked["line"] as? Bool ?? true)
+        case "keep": try link.keep(text("pc"), queued: asked["queued"] as? [String: Any])
         case "send": return try await link.send(text("pc"), asked["command"] as? [String: Any] ?? [:])
         case "leave": try await link.leave(text("pc"))
         case "forget": try link.forget(text("pc"))

@@ -40,7 +40,7 @@ public class PhoneCryptoTests
     }
 }
 
-public class PhoneLinkTests
+public partial class PhoneLinkTests
 {
     private readonly FakeRelay _relay = new();
     private readonly FakeHost _host = new();
@@ -343,9 +343,30 @@ public class PhoneLinkTests
         using var browser = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
         phone.Send(new { @do = "setPush", id = "a", push = new { endpoint = "https://push.test/gone", p256dh = PhoneCrypto.Encode(PhoneCrypto.PublicBytes(browser)), auth = PhoneCrypto.RandomId() } });
         _host.Requests.Add(new TimeRequest(DateTimeOffset.Now, "minecraft", "Minecraft", 30));
+        _host.Clock = DateTimeOffset.Now;
         await _link.StepAsync(default);
+        _host.Clock = _host.Now.AddMinutes(3); // Its address isn't new any more.
         await _link.StepAsync(default);
         Assert.False(Assert.Single(_link.Phones).Alerts);
+    }
+
+    /// <summary>Google can call an address gone for some seconds after giving it to the phone.</summary>
+    [Fact]
+    public async Task An_alert_waits_until_a_new_address_is_known()
+    {
+        _host.Clock = DateTimeOffset.Now;
+        await ConnectWithAlertsAsync("Mum");
+        _relay.AddressUnknown = true;
+        _host.Requests.Add(new TimeRequest(_host.Now, "minecraft", "Minecraft", 30));
+        _link.Tell("FocusGuard on SAM-PC", "It was removed.", again: false);
+        await _link.StepAsync(default);
+        Assert.True(Assert.Single(_link.Phones).Alerts);
+        Assert.Empty(_relay.Alerts);
+        _relay.AddressUnknown = false;
+        _host.Clock = _host.Now.AddSeconds(5);
+        await _link.StepAsync(default);
+        await _link.StepAsync(default);
+        Assert.Equal(2, _relay.Alerts.Count);
     }
 
     // ---------- Warnings that couldn't be sent when they happened ----------
@@ -789,7 +810,7 @@ public class PhoneLinkTests
         Assert.Equal(("p1", "maths.org", true), (got.GetProperty("id").GetString(), got.GetProperty("site").GetString(), got.GetProperty("blurred").GetBoolean()));
         Assert.Equal(SitePreviews.MostBytes, got.GetProperty("picture").GetBytesFromBase64().Length);
 
-        _host.Clock += TimeSpan.FromMinutes(3);
+        _host.Clock = _host.Now.AddMinutes(3);
         await _link.StepAsync(default);
         Assert.False(phone.Read("preview").TryGetProperty("picture", out _));
     }
@@ -1105,7 +1126,7 @@ public class PhoneLinkTests
         public readonly List<IpcRequest> Ran = new();
         public readonly List<TimeRequest> Requests = new();
         public string PcName => "SAM-PC";
-        public LimiterConfig Config { get; } = new() { EnforcedUsers = new() { "Sam" } };
+        public LimiterConfig Config { get; set; } = new() { EnforcedUsers = new() { "Sam" } };
         public bool Enabled = true;
         public StatusInfo Status(DateTimeOffset now) => new()
         {
@@ -1116,7 +1137,11 @@ public class PhoneLinkTests
         };
         public readonly List<ActivityEntry> Entries = new();
         public List<ActivityEntry> Activity(DateTimeOffset now) => Entries.ToList();
-        public IpcResponse Execute(IpcRequest request, PhoneSummary phone) { Ran.Add(request); return IpcResponse.Success(); }
+        public IpcResponse Execute(IpcRequest request, PhoneSummary phone) { Ran.Add(request); OnRun?.Invoke(); return IpcResponse.Success(); }
+        public Action? OnRun;
+        public readonly List<string> Shared = new();
+        public void UseRules(IReadOnlyDictionary<string, JsonElement> parts, IReadOnlyDictionary<string, string> saw, bool confirmed, PhoneSummary phone) { CheckNotLocked(); Config = SharedRules.Use(Config, parts, saw); }
+        public void SharingChanged(RuleSharing? sharing, PhoneSummary? phone) { CheckNotLocked(); Shared.Add($"{sharing?.With.Count}|{phone?.Name}"); }
         public TaskCompletionSource<string> Report = new();
         public readonly TaskCompletionSource<SitePreview> Preview = new();
         public Task<SitePreview> PreviewAsync(string? rule, string? site) => Preview.Task;
@@ -1160,7 +1185,8 @@ public class PhoneLinkTests
 
         public PhoneLinkData LoadLink() => _saved;
         public void SaveLink(PhoneLinkData data) => _saved = JsonSerializer.Deserialize<PhoneLinkData>(JsonSerializer.Serialize(data, Store.JsonOptions), Store.JsonOptions)!;
-        public void Log(string message, Exception? error = null) { }
+        public readonly List<string> Logs = new();
+        public void Log(string message, Exception? error = null) => Logs.Add(message);
     }
 
     /// <summary>The phone's half, as phone/link.js does it.</summary>
@@ -1223,9 +1249,11 @@ public class PhoneLinkTests
         public int Puts;
         public string? RefusePuts;
         public bool RefusePushes;
+        public bool AddressUnknown;
         public bool Unreachable;
         /// <summary>As relay.php was before it took these.</summary>
         public bool NoAway;
+        public bool NoRules, RefuseRules;
         public readonly List<string?> Aways = new();
         public readonly List<string> Bodies = new();
         public bool SlowPuts;
@@ -1251,9 +1279,11 @@ public class PhoneLinkTests
             {
                 "pc.poll" => Poll(r.GetProperty("ack").EnumerateArray().Select(a => a.GetInt64()).ToHashSet()),
                 "pc.put" when S("phone") == RefusePuts => new { ok = false, error = "bad body" },
+                "pc.put" when RefuseRules && S("slot") == "rules" => new { ok = false, error = "bad body" },
+                "pc.put" when NoRules && S("slot") == "rules" => new { ok = false, error = "bad slot" },
                 "pc.put" => Put(S("phone"), S("slot"), S("body")),
                 "pc.remove" => Remove(S("phone")),
-                "pc.push" when S("endpoint").EndsWith("gone") => new { ok = false, error = "gone" },
+                "pc.push" when AddressUnknown || S("endpoint").EndsWith("gone") => new { ok = false, error = "gone" },
                 "pc.push" when RefusePushes => new { ok = false, error = "push 503" },
                 "pc.push" => Push(S("endpoint"), S("body")),
                 "pc.away" when NoAway => new { ok = false, error = "bad op" },

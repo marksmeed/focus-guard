@@ -38,6 +38,7 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
         _link = new PhoneLink(this, new PhoneRelay(http)) { Line = _line };
 #endif
         _runtime.PhonesSource = () => _link.Phones;
+        _runtime.SharedWithSource = () => _link.Sharing?.With.Select(p => p.Name).ToList();
         _commands.Phones = _link;
         _commands.TurningOff = AskedToTurnOff;
         _runtime.TellPhonesWith(TellProtected);
@@ -199,6 +200,7 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
         var wasActive = false;
         DateTimeOffset? lastAsk = null;
         var lastOffer = 0;
+        LimiterConfig? lastConfig = null;
         var told = false;
         long? failing = null;
         var lastRound = Environment.TickCount64;
@@ -223,12 +225,15 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
             var asks = _runtime.State.PendingRequests;
             var ask = asks.Count == 0 ? (DateTimeOffset?)null : asks.Max(r => r.At);
             var offer = _link.OffersMade;
-            if (wasActive && !told && DateTime.UtcNow < due && offer == lastOffer && (ask is null || ask == lastAsk)) continue;
+            // The same when rules that other PCs have too are changed here, as the parent may be looking at them on the phone.
+            var config = _link.Sharing is null ? null : _runtime.Config;
+            if (wasActive && !told && DateTime.UtcNow < due && offer == lastOffer && (ask is null || ask == lastAsk) && ReferenceEquals(config, lastConfig)) continue;
             wasActive = true;
             told = false; // Cleared first: anything that arrives from here on needs another round.
             lastStep = round;
             lastAsk = ask;
             lastOffer = offer;
+            lastConfig = config;
             try
             {
                 await _stepping.WaitAsync(stoppingToken);
@@ -271,6 +276,9 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
     public List<ActivityEntry> UnseenChanges(DateTimeOffset now) => _runtime.UnseenChanges(now);
     public Weeks? Weeks(DateTimeOffset now) => _runtime.WeeksFor(now);
     public IpcResponse Execute(IpcRequest request, PhoneSummary phone) => _commands.HandleFromPhone(request, phone);
+    public void UseRules(IReadOnlyDictionary<string, System.Text.Json.JsonElement> parts, IReadOnlyDictionary<string, string> saw, bool confirmed, PhoneSummary phone) => _commands.UseRules(parts, saw, confirmed, phone);
+    public List<string>? LockedByHours => _commands.LockedByHours(cached: true);
+    public void SharingChanged(RuleSharing? sharing, PhoneSummary? phone) => _commands.NoteSharing(sharing, phone);
     public Task<string> MakeReportAsync() => Task.Run(() => _runtime.MakeReport(TrustedClock.Now));
     public Task<IpcResponse> SendReportAsync(string report, string? note, string? email, PhoneSummary phone, CancellationToken ct) => _commands.SendReportAsync(report, note, email, phone, ct);
     public Task<SitePreview> PreviewAsync(string? rule, string? site) => _runtime.PreviewAsync(rule, site);

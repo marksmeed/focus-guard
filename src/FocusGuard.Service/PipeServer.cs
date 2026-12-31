@@ -229,6 +229,7 @@ public sealed partial class PipeServer : BackgroundService
             case IpcCommands.SetSiteDefault:
             case IpcCommands.MakeReport:
             case IpcCommands.RemovePhone:
+            case IpcCommands.StopSharing:
             case IpcCommands.SetPcHours:
             case IpcCommands.SetParentLock:
             case IpcCommands.SetHomeworkTimes:
@@ -386,6 +387,33 @@ public sealed partial class PipeServer : BackgroundService
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
+    /// <summary>Uses rules a parent was shown on a phone, from another of their PCs. Throws an <see cref="ArgumentException"/> when they can't be used, and then nothing is changed.</summary>
+    public void UseRules(IReadOnlyDictionary<string, System.Text.Json.JsonElement> parts, IReadOnlyDictionary<string, string> saw, bool confirmed, PhoneSummary phone)
+    {
+        LimiterConfig? before = null, after = null;
+        _runtime.UpdateConfig(c =>
+        {
+            (before, after) = (c, SharedRules.Use(c, parts, saw));
+            // The same question as when they are set here, which the phone asks first when it can.
+            if (!confirmed && after.PcHours is { On: true } && LockedByHours() is not null)
+                throw new ArgumentException($"These account hours would lock every account on {Environment.MachineName}, so nothing was changed. Look at what's different again.");
+            return after;
+        });
+        _runtime.UpdateState(s => SharedRules.Carry(s, before!, after!));
+        // As when they are set here: new times count from now, also when a parent had ended the old one early.
+        if (parts.ContainsKey(SharedRules.Homework)) _runtime.UpdateState(s => s with { HomeworkEndedUntil = null });
+        RefitRewards();
+        var names = SharedRules.Names(parts.Keys);
+        _log.LogInformation("Rules from another PC are used here: {Parts}", names);
+        _runtime.RecordActivity(new ActivityEntry(TrustedClock.Now, ActivityType.Setting, "Shared rules", $"{names} changed from {phone.Name}"));
+        Phones?.Tell($"Shared rules changed on {Environment.MachineName}", $"{names}. From {phone.Name}.", phone.Id);
+    }
+
+    /// <param name="phone">Null when it was ended at this PC.</param>
+    public void NoteSharing(RuleSharing? sharing, PhoneSummary? phone) =>
+        NoteSetting("Shared rules", sharing is null ? "Stopped" : $"Started with {ModeLine.List(sharing.With.Select(p => p.Name).ToList())}",
+            sharing is null ? $"{Environment.MachineName} no longer shares its rules" : $"{Environment.MachineName} now shares its rules", TrustedClock.Now, phone);
+
     /// <summary>Runs a command that has already passed its PIN or phone check. <paramref name="phone"/> is null at the PC.</summary>
     private IpcResponse Run(IpcRequest request, DateTimeOffset now, PhoneSummary? phone = null) => request.Command switch
     {
@@ -452,6 +480,7 @@ public sealed partial class PipeServer : BackgroundService
         IpcCommands.DismissSite => _runtime.DismissSite(request.Site) ? IpcResponse.Success(_runtime.BuildStatus(now)) : IpcResponse.Fail("That website isn't waiting for an answer any more."),
         IpcCommands.SetOtherBrowsers => SetOtherBrowsers(request, now, phone),
         IpcCommands.RemovePhone => RemovePhone(request, now),
+        IpcCommands.StopSharing => Phones?.StopSharing(phone) == true ? IpcResponse.Success(_runtime.BuildStatus(now)) : IpcResponse.Fail("This PC already has rules of its own."),
         IpcCommands.CancelPinReset => CancelPinReset(now, phone),
         IpcCommands.SetWord => SetWord(request, now, phone),
         IpcCommands.ParentAccountInfo when phone is null => new IpcResponse { Ok = true, ParentAccount = ParentAccountInfo(now) },
@@ -1392,12 +1421,24 @@ public sealed partial class PipeServer : BackgroundService
     /// <summary>A question for the parent when the hours would lock every account on the PC, or null.</summary>
     private string? LocksEveryone(PcHours hours)
     {
-        var config = _runtime.Config;
-        if (!hours.On || config.PcHours is { On: true } || !OperatingSystem.IsWindows()) return null;
-        var accounts = Accounts.People();
-        if (Accounts.Limited(accounts, config).Count() < accounts.Count) return null;
-        return $"FocusCollie limits every account on this PC ({string.Join(", ", accounts.Select(a => a.Name))}), so outside these times they will all lock, " +
+        if (!hours.On || LockedByHours() is not { } accounts) return null;
+        return $"FocusCollie limits every account on this PC ({string.Join(", ", accounts)}), so outside these times they will all lock, " +
             "including yours if you use one of them. You can still get in by typing your PIN after signing in, or from a connected phone. Turn account hours on?";
+    }
+
+    private (long At, List<string>? Names)? _lockedByHours;
+
+    /// <summary>Every account on this PC, if turning account hours on would lock all of them. Null if one stays open, or they are on already.</summary>
+    /// <param name="cached">Up to a minute old, for what phones are sent.</param>
+    public List<string>? LockedByHours(bool cached = false)
+    {
+        var config = _runtime.Config;
+        if (config.PcHours is { On: true } || !OperatingSystem.IsWindows()) return null;
+        if (cached && _lockedByHours is { } last && Environment.TickCount64 - last.At < 60_000) return last.Names;
+        var accounts = Accounts.People();
+        var names = Accounts.Limited(accounts, config).Count() < accounts.Count ? null : accounts.Select(a => a.Name).ToList();
+        _lockedByHours = (Environment.TickCount64, names);
+        return names;
     }
 
     private IpcResponse SetPcHours(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)

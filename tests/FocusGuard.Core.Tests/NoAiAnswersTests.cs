@@ -31,8 +31,8 @@ public sealed class NoAiAnswersTests : IDisposable
     [Fact]
     public void Nothing_happens_while_the_extension_is_not_in_the_store()
     {
-        AiSites.Use(null);
-        Assert.Null(AiSites.BuiltIn.Extension);
+        AiSites.Use(AiSites.BuiltIn with { Version = AiSites.BuiltIn.Version + 1, Extension = null });
+        Assert.Null(NoAiAnswers.Extension);
         var policy = Build(On);
         Assert.Null(policy.NoAiExtension);
         Assert.DoesNotContain("bing.com", policy.Blocklist);

@@ -11,7 +11,7 @@ rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, 'vendor'), { recursive: true });
 mkdirSync(join(out, 'icons'));
 const phone = (from, to = from) => cpSync(join(root, 'phone', from), join(out, to));
-for (const file of ['app.js', 'opening.js', 'vendor/inter.woff2', 'vendor/qrcode.mjs', 'icons/shield.svg', 'icons/apple-180.png']) phone(file);
+for (const file of ['app.js', 'opening.js', 'rules.js', 'vendor/inter.woff2', 'vendor/qrcode.mjs', 'icons/shield.svg', 'icons/apple-180.png']) phone(file);
 phone('link.js', 'web-link.js');
 phone('lock.js', 'web-lock.js');
 for (const file of ['link.js', 'lock.js', 'manifest.js', 'native.js', 'made-up.js']) cpSync(join(root, 'ios/Web', file), join(out, file));

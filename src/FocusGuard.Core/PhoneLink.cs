@@ -21,6 +21,14 @@ public interface IPhoneHost
     Weeks? Weeks(DateTimeOffset now) => null;
     /// <summary>Runs a parent command that came from a paired phone, so it needs no PIN.</summary>
     IpcResponse Execute(IpcRequest request, PhoneSummary phone);
+    /// <summary>Puts rules from another PC, which the parent has just been shown, in place of this one's. Throws an <see cref="ArgumentException"/> with what to tell them if it can't.</summary>
+    /// <param name="confirmed">The parent has been asked about what <see cref="LockedByHours"/> says.</param>
+    void UseRules(IReadOnlyDictionary<string, JsonElement> parts, IReadOnlyDictionary<string, string> saw, bool confirmed, PhoneSummary phone) => throw new NotSupportedException();
+    /// <summary>Every account on this PC, if turning account hours on would lock all of them, the parent's too. Otherwise null.</summary>
+    List<string>? LockedByHours => null;
+    /// <summary>This PC now has the same rules as others, or no longer has.</summary>
+    /// <param name="phone">Null at the PC.</param>
+    void SharingChanged(RuleSharing? sharing, PhoneSummary? phone) { }
     /// <summary>The report a parent can send to FocusGuard (<see cref="AppReport"/>). Can take a minute.</summary>
     Task<string> MakeReportAsync() => throw new NotSupportedException();
     Task<IpcResponse> SendReportAsync(string report, string? note, string? email, PhoneSummary phone, CancellationToken ct) => throw new NotSupportedException();
@@ -68,6 +76,11 @@ public sealed class PhoneLink
     /// <summary>A warning that can't be sent waits this long, which is as far back as the phone's Activity goes.</summary>
     public static readonly TimeSpan NewsLife = TimeSpan.FromDays(7);
     private const int MaxWaiting = 20;
+    /// <summary>How long rules from another PC can wait for this one to be turned on. The same in relay.php. Everything else has to arrive within <see cref="MaxAge"/>.</summary>
+    public static readonly TimeSpan LongestWait = TimeSpan.FromDays(14);
+    private const string ShareRules = "shareRules", UseRules = "useRules";
+    /// <summary>A parent changing rules at the PC often changes several, and gets one alert.</summary>
+    private static readonly TimeSpan RulesSettle = TimeSpan.FromMinutes(2);
     /// <summary>More late ones than this share one alert, so a phone isn't flooded once the PC is back.</summary>
     private const int MaxLate = 3;
 
@@ -88,6 +101,8 @@ public sealed class PhoneLink
         public string? Alarm;
         /// <summary>The same for the alert about a PC that says it is turning off and then isn't heard from for days.</summary>
         public string? Away;
+        /// <summary>When the phone gave its address for alerts.</summary>
+        public DateTimeOffset? AddressAt;
         /// <summary>The report this phone asked for last, once it is made. Kept until it is sent or gets old.</summary>
         public PhoneReport? Report;
         /// <summary>The id of the command that asked for the report being made now, or null.</summary>
@@ -96,9 +111,13 @@ public sealed class PhoneLink
         public bool ReportShown = true;
         /// <summary>The picture of a website this phone asked for last, by the id of the command that asked.</summary>
         public PhonePreview? Preview;
+        /// <summary>Rules may be at the relay, also from before a restart.</summary>
+        public bool RulesShown = true;
         public bool PreviewShown = true;
     }
 
+    /// <summary>Google can say that a new address is gone until all of its computers know it. That took 5 seconds when it was measured.</summary>
+    private static readonly TimeSpan NewAddress = TimeSpan.FromMinutes(2);
     private sealed record PhoneReport(string Id, string? Text, string? Error, DateTimeOffset At);
     private sealed record PhonePreview(string Id, SitePreview What, DateTimeOffset At);
     /// <summary>The phone keeps it once it has it, so it doesn't stay at the relay.</summary>
@@ -133,6 +152,12 @@ public sealed class PhoneLink
     public List<PhoneSummary> Phones
     {
         get { lock (_gate) return _data.Phones.Select(p => SummaryOf(p)).ToList(); }
+    }
+
+    /// <summary>Set while this PC has the same rules as others.</summary>
+    public RuleSharing? Sharing
+    {
+        get { lock (_gate) return _data.Sharing; }
     }
 
     /// <summary>True when there is a reason to contact the relay.</summary>
@@ -188,7 +213,8 @@ public sealed class PhoneLink
         {
             phone = _data.Phones.FirstOrDefault(p => p.Id == phoneId);
             if (phone is null) return false;
-            Save(_data with { Phones = _data.Phones.Where(p => p.Id != phoneId).ToList(), Waiting = _data.Waiting.Where(n => n.Phone != phoneId).ToList(), Removed = _data.Removed.Append(phoneId).ToList() });
+            // With no phone left, nobody can carry the rules between the PCs.
+            Save(_data with { Sharing = _data.Phones.Count > 1 ? _data.Sharing : null, Phones = _data.Phones.Where(p => p.Id != phoneId).ToList(), Waiting = _data.Waiting.Where(n => n.Phone != phoneId).ToList(), Removed = _data.Removed.Append(phoneId).ToList() });
             _views.Remove(phoneId);
         }
         _host.PhoneChanged(phone.Name, "Removed");
@@ -291,6 +317,7 @@ public sealed class PhoneLink
             _done.Add(message.Id);
         }
         ForgetMissing(poll.Phones);
+        var rulesWait = LookAtRules();
 
         var now = _host.Now;
         var phones = PhonesNow();
@@ -317,7 +344,89 @@ public sealed class PhoneLink
                 }
             }
         }
-        return TimeSpan.FromSeconds(Math.Clamp(poll.Next, 1, 900));
+        var next = TimeSpan.FromSeconds(Math.Clamp(poll.Next, 1, 900));
+        return rulesWait is { } soon && soon < next ? soon : next;
+    }
+
+    // ---------- One set of rules for several PCs ----------
+
+    /// <summary>Notices rules that were changed at this PC, and tells the phones once that is done. Returns how long until then, if it isn't yet.</summary>
+    private TimeSpan? LookAtRules()
+    {
+        if (Sharing is not { } before) return null;
+        var now = _host.Now;
+        var after = SharedRules.Look(before, _host.Config, now);
+        TimeSpan? wait = null;
+        var tell = false;
+        if (after.ToTell is { } changed)
+        {
+            tell = now - changed >= RulesSettle || now < changed;
+            if (tell) after = after with { ToTell = null };
+            else wait = RulesSettle - (now - changed) + TimeSpan.FromSeconds(1);
+        }
+        if (ReferenceEquals(before, after)) return wait;
+        lock (_gate)
+        {
+            if (!ReferenceEquals(_data.Sharing, before)) return null; // A parent has just ended it.
+            Save(_data with { Sharing = after });
+        }
+        if (tell)
+            Tell($"Rules changed at {_host.PcName}", $"{SharedRules.Names(after.Changed.Keys)}. Open FocusCollie to use the change on {ModeLine.List(after.With.Select(p => p.Name).ToList())} too, or to put it back.", kind: "rules");
+        return wait;
+    }
+
+    /// <summary>After a phone changed something here.</summary>
+    private void SettleRules(IEnumerable<string> settled)
+    {
+        var config = _host.Config;
+        lock (_gate) if (_data.Sharing is { } sharing) Save(_data with { Sharing = SharedRules.Settle(sharing, config, settled) });
+    }
+
+    private PhoneResult StartSharing(PairedPhone phone, PhoneCommand c)
+    {
+        if (c.Set is not { Length: 22 } || c.Pcs is not { Count: > 0 and <= SharedRules.MostPcs } pcs || pcs.Any(p => p?.Id is not { Length: 22 }) || pcs.Select(p => p.Id).Distinct().Count() != pcs.Count)
+            return new PhoneResult(c.Id, false, "Choose which PCs should have the same rules.");
+        var config = _host.Config;
+        RuleSharing sharing;
+        lock (_gate)
+        {
+            if (pcs.Any(p => p.Id == _data.PcId)) return new PhoneResult(c.Id, false, "Choose which PCs should have the same rules.");
+            sharing = SharedRules.Start(c.Set, pcs.Select(p => new SharedPc(p.Id, CleanName(p.Name))).ToList(), config);
+            Save(_data with { Sharing = sharing });
+        }
+        _host.SharingChanged(sharing, SummaryOf(phone));
+        return new PhoneResult(c.Id, true);
+    }
+
+    /// <summary>This PC goes on with the rules it has, by itself.</summary>
+    /// <param name="phone">Null at the PC.</param>
+    public bool StopSharing(PhoneSummary? phone = null)
+    {
+        lock (_gate)
+        {
+            if (_data.Sharing is null) return false;
+            Save(_data with { Sharing = null });
+        }
+        _host.SharingChanged(null, phone);
+        return true;
+    }
+
+    private PhoneResult TakeRules(PairedPhone phone, PhoneCommand c)
+    {
+        if (Sharing is null || Sharing.Set != c.Set) return new PhoneResult(c.Id, false, "This PC no longer has the same rules as the others.");
+        if (c.NewRules is null || c.Saw is null) return new PhoneResult(c.Id, false, "The rules didn't arrive in one piece. Try again.");
+        try
+        {
+            var parts = SharedRules.Unpack(c.NewRules);
+            _host.UseRules(parts, c.Saw, c.Confirmed, SummaryOf(phone));
+            SettleRules(parts.Keys);
+            return new PhoneResult(c.Id, true);
+        }
+        catch (ArgumentException ex)
+        {
+            _host.Log("Rules from another PC couldn't be used", ex);
+            return new PhoneResult(c.Id, false, ex.Message);
+        }
     }
 
     private List<PairedPhone> PhonesNow()
@@ -398,7 +507,10 @@ public sealed class PhoneLink
             var plain = PhoneCrypto.Open(PhoneCrypto.Decode(phone.UpKey), $"up|{pc}|{phone.Id}", message.Body);
             command = JsonSerializer.Deserialize<PhoneCommand>(plain, PhoneSnapshots.Json) ?? throw new JsonException("Empty command.");
             if (command.N <= phone.LastNumber) return; // Already run: a repeat.
-            if (Math.Abs(relayTime - command.N) > MaxAge.TotalMilliseconds)
+            // Only rules from another PC can wait for this one to be turned on: free time for one evening mustn't start on another.
+            // Until when is inside the seal, so only the phone can say.
+            var waited = command.Until is { } until && command.Do == UseRules && relayTime >= command.N && relayTime < until && until - command.N <= LongestWait.TotalMilliseconds;
+            if (Math.Abs(relayTime - command.N) > MaxAge.TotalMilliseconds && !waited)
             {
                 // The number isn't saved, so a phone whose clock was wrong works again once it is put right.
                 AddResult(phone.Id, new PhoneResult(command.Id, false, "That took too long to arrive, or the phone's clock is wrong. Try again."));
@@ -423,6 +535,7 @@ public sealed class PhoneLink
         {
             case "setPush":
                 if (c.Push is not null && !c.Push.IsValid()) return new PhoneResult(c.Id, false, "This phone's browser gave alert details that can't be used.");
+                if (c.Push != phone.Push) ViewOf(phone.Id).AddressAt = _host.Now;
                 Update(phone.Id, p => p with { Push = c.Push });
                 if (c.Push is null) lock (_gate) Forget(n => n.Phone == phone.Id);
                 return new PhoneResult(c.Id, true);
@@ -448,6 +561,17 @@ public sealed class PhoneLink
 
             case "removePhone":
                 return c.Phone is not null && Remove(c.Phone, itself: c.Phone == phone.Id) ? new PhoneResult(c.Id, true) : new PhoneResult(c.Id, false, "That phone isn't connected any more.");
+
+            case ShareRules:
+                return StartSharing(phone, c);
+
+            case UseRules:
+                LookAtRules();
+                return TakeRules(phone, c);
+
+            case IpcCommands.StopSharing:
+                StopSharing(SummaryOf(phone));
+                return new PhoneResult(c.Id, true);
 
             case IpcCommands.MakeReport:
                 MakeReport(phone.Id, c.Id);
@@ -559,7 +683,9 @@ public sealed class PhoneLink
 
     private PhoneResult Run(PairedPhone phone, PhoneCommand c, IpcRequest request)
     {
+        LookAtRules(); // So a change made at the PC a moment ago isn't taken for this phone's.
         var response = _host.Execute(request, SummaryOf(phone));
+        SettleRules(Array.Empty<string>());
         return new PhoneResult(c.Id, response.Ok, response.Error);
     }
 
@@ -574,7 +700,7 @@ public sealed class PhoneLink
             view = ViewOf(phone.Id);
             results = view.Results.ToList();
         }
-        object NowOf(StatusInfo s, bool quietly = false) => PhoneSnapshots.Now(s, _host.Config, _host.PcName, Phones, phone.Id, results, weeks, quietly, _host.SelfCheck, now);
+        object NowOf(StatusInfo s, bool quietly = false) => PhoneSnapshots.Now(s, _host.Config, _host.PcName, Phones, phone.Id, results, weeks, quietly, _host.SelfCheck, now, Sharing);
 
         // Time used today changes every minute, so on its own it is only sent to a phone with the app open.
         var quiet = JsonSerializer.Serialize(NowOf(status with { UsedToday = new() }, true), PhoneSnapshots.Json);
@@ -626,6 +752,23 @@ public sealed class PhoneLink
                 if (preview is not null) _host.Log("The relay doesn't take pictures yet", ex);
             }
         }
+        // Also when nobody has the app open: this PC may be off by the time the parent compares it with the others.
+        var sharing = Sharing;
+        if (sharing is not null || view.RulesShown)
+        {
+            if (sharing is not null) view.RulesShown = true;
+            try
+            {
+                await SendAsync("rules", sharing is null ? new { } : PhoneSnapshots.Rules(sharing, _host.Config, _host.LockedByHours));
+                view.RulesShown = sharing is not null;
+            }
+            catch (RelayException ex) when (ex.Code == "bad slot")
+            {
+                view.RulesShown = false;
+                if (sharing is not null) _host.Log("The relay doesn't take rules yet", ex);
+            }
+            catch (RelayException ex) when (ex.Code == "bad body") { _host.Log("The relay didn't take the rules", ex); } // The rest still goes.
+        }
         if (!watching) return;
         await SendAsync("apps", PhoneSnapshots.Apps(status));
         await SendAsync("activity", PhoneSnapshots.Activity(_host.Activity(now), status, _host.Config));
@@ -673,7 +816,7 @@ public sealed class PhoneLink
                     : news.Count == 1 ? (news[0].Title, news[0].Body) : AppReport.CannotCloseSeveral(news.Select(n => n.Item!).ToList(), _host.PcName, news[^1].Body);
                 if (!ReferenceEquals(together.Key, late)) body = LateNews.Dated(body, news[^1].At, now);
                 // Each kind has its own place on the phone, so one that hasn't been read isn't replaced by another.
-                await SendAsync(title, body, ReferenceEquals(together.Key, late) ? WaitingNews.TagFor("late") : news.Count == 1 ? news[0].Tag : WaitingNews.TagFor("can't close"), "activity");
+                await SendAsync(title, body, ReferenceEquals(together.Key, late) ? WaitingNews.TagFor("late") : news.Count == 1 ? news[0].Tag : WaitingNews.TagFor("can't close"), news.All(n => n.Kind == "rules") ? "home" : "activity");
                 lock (_gate)
                 {
                     foreach (var notice in news.Where(n => !n.Again)) view.Told[(notice.Title, notice.Body)] = now;
@@ -696,6 +839,10 @@ public sealed class PhoneLink
                 foreach (var item in ask.Items) view.Asked[item.RuleId] = (item.At, now);
             }
             foreach (var old in view.Asked.Where(a => now - a.Value.Sent > AlertWindow).Select(a => a.Key).ToList()) view.Asked.Remove(old);
+        }
+        catch (RelayException ex) when (ex.Code == "gone" && now - view.AddressAt is { } age && age >= TimeSpan.Zero && age < NewAddress)
+        {
+            _host.Log($"{phone.Name}'s new address for alerts isn't known yet; will try again", ex);
         }
         catch (Exception ex) when (ex is CryptographicException or FormatException or RelayException { Code: "gone" or "bad endpoint" })
         {
@@ -866,7 +1013,7 @@ public sealed class PhoneLink
             missing = _data.Phones.Where(p => !known.Contains(p.Id)).ToList();
             if (missing.Count == 0) return;
             foreach (var p in missing) _views.Remove(p.Id);
-            Save(_data with { Phones = _data.Phones.Except(missing).ToList(), Waiting = _data.Waiting.Where(n => missing.All(p => p.Id != n.Phone)).ToList() });
+            Save(_data with { Sharing = _data.Phones.Count > missing.Count ? _data.Sharing : null, Phones = _data.Phones.Except(missing).ToList(), Waiting = _data.Waiting.Where(n => missing.All(p => p.Id != n.Phone)).ToList() });
         }
         foreach (var p in missing) _host.PhoneChanged(p.Name, LeftByItself);
     }

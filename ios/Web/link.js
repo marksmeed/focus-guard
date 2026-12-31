@@ -25,12 +25,16 @@ export const pair = (code, name) => native('pair', { pc: code.pc, secret: code.s
 
 export async function poll(pc, line = true) {
   if (pc.madeUp) return madeUpNews(pc);
-  const { changed, clock, seenAt, lineWorks, line: address } = await native('poll', { pc: pc.id, line });
+  const { changed, v, clock, seenAt, lineWorks, line: address } = await native('poll', { pc: pc.id, line });
   if (address) pc.line = address;
   Object.assign(pc, { clock, seenAt, lineWorks });
+  Object.assign(pc.v, v);
   Object.assign(pc.data, changed);
   return Object.keys(changed);
 }
+
+/** The page only changes one thing about a PC by itself: the rules waiting for one that is off (useRules in app.js). */
+export const savePc = async pc => { if (!pc.madeUp) await native('keep', { pc: pc.id, queued: plain(pc.queued ?? null) }); };
 
 const queues = new Map();
 /** Commands go one at a time, because the PC ignores one that arrives after a later one. */
