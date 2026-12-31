@@ -42,6 +42,14 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         let scripts = view.configuration.userContentController
         scripts.removeAllUserScripts()
         scripts.addUserScript(WKUserScript(source: start, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        #if DEBUG
+        // The page's title says what was pressed last and what went wrong, for UITests.
+        scripts.addUserScript(WKUserScript(source: """
+            addEventListener('click', e => { document.title = `Pressed ${e.target.innerText?.slice(0, 30)}`; }, true);
+            addEventListener('error', e => { document.title += `. Error: ${e.message}, line ${e.lineno}`; });
+            addEventListener('unhandledrejection', e => { document.title += `. Error: ${e.reason?.stack ?? e.reason}`; });
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        #endif
         if started { _ = try? await view.evaluateJavaScript(start + " true") }
     }
 
