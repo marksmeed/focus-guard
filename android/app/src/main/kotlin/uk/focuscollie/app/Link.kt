@@ -1,6 +1,5 @@
 package uk.focuscollie.app
 
-import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
 import java.io.File
@@ -23,14 +22,13 @@ class Failure(val code: String) : Exception(code)
  * The phone's end of the link to each PC: pairing, sealing and the relay. It does what phone/link.js does on other phones.
  * See docs/phone-link.md. What is kept is never changed in place, so it can be read while something else is being asked.
  */
-class Link(context: Context, private val safe: Safe, private val alerts: SavedAlerts) {
+class Link(private val app: App, private val safe: Safe, private val alerts: SavedAlerts) {
     private class Secrets(val phone: String, val token: String, val up: ByteArray, val down: ByteArray)
 
     /** What is kept about a PC besides its keys. "n", "have" and "v" are as in phone/link.js, and "data" is what the PC last sent. */
     private val pcs = HashMap<String, JSONObject>()
     private val secrets = HashMap<String, Secrets>()
-    private val folder = context.folder("pcs")
-    @Volatile var relay = "https://focusguard.uk/api/relay.php"
+    private val folder = app.folder("pcs")
 
     init {
         for (file in folder.listFiles().orEmpty().filter { it.extension == "json" }) try {
@@ -70,7 +68,7 @@ class Link(context: Context, private val safe: Safe, private val alerts: SavedAl
 
     private fun call(op: String, asked: JSONObject): JSONObject {
         val body = asked.with("op", op).toString().toByteArray()
-        val web = URL(relay).openConnection() as HttpURLConnection
+        val web = URL(app.relay).openConnection() as HttpURLConnection
         val text = try {
             web.requestMethod = "POST"
             web.connectTimeout = 15_000

@@ -44,7 +44,7 @@ class MainActivity : Activity() {
         super.onCreate(state)
         if (BuildConfig.DEBUG) {
             WebView.setWebContentsDebuggingEnabled(true)
-            intent.getStringExtra("relay")?.let { app.link.relay = it } // For tests. A released app only talks to the real one.
+            intent.getStringExtra("relay")?.let { app.relay = it } // For tests. A released app only talks to the real one.
         }
         // The list of open apps doesn't show what is on the page. Before Android 13, see onPause.
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)

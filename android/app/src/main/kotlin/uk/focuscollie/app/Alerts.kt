@@ -69,7 +69,7 @@ class SavedAlerts(private val folder: File) {
  * for a website, so the PC and relay.php treat this phone like any browser: the PC seals each alert for the key made here, and
  * Google can't read it. There is no Google account or Firebase project behind it.
  */
-class Alerts(private val context: Context, private val safe: Safe, private val link: Link, private val saved: SavedAlerts) {
+class Alerts(private val context: Context, private val safe: Safe, private val link: () -> Link, private val saved: SavedAlerts) {
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val settings = context.getSharedPreferences("alerts", Context.MODE_PRIVATE)
     private var address: JSONObject? = null
@@ -90,7 +90,7 @@ class Alerts(private val context: Context, private val safe: Safe, private val l
     @Synchronized fun address(make: Boolean): JSONObject? {
         address?.let { return it }
         if (!make) return null
-        val sender = link.alertKey()
+        val sender = link().alertKey()
         val kept = safe.get(NAME)?.let { JSONObject(String(it)) }?.takeIf { it.getString("sender") == sender }
         val keys = kept ?: Curve.make().let { own ->
             JSONObject().put("sender", sender).put("name", UUID.randomUUID().toString()).put("own", Base64Url.encode(own.private.encoded))
