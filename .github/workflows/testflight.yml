@@ -1,0 +1,31 @@
+# Sends the iPhone app to App Store Connect, for its testers in TestFlight. See docs/iphone-app.md.
+name: iPhone test copy
+
+on:
+  push:
+    paths: ['ios/build-number.txt']
+
+concurrency: testflight
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build, sign and send
+        env:
+          APPLE_KEY: ${{ secrets.APPLE_KEY }}
+          APPLE_KEY_ID: ${{ secrets.APPLE_KEY_ID }}
+          APPLE_ISSUER: ${{ secrets.APPLE_ISSUER }}
+          APPLE_TEAM: ${{ secrets.APPLE_TEAM }}
+        run: |
+          number=$(tr -d '[:space:]' < ios/build-number.txt)
+          [ "$number" -gt 0 ] || { echo 'Nothing to send yet'; exit 0; }
+          for name in APPLE_KEY APPLE_KEY_ID APPLE_ISSUER APPLE_TEAM; do [ -n "${!name}" ] || { echo "The secret $name is missing"; exit 1; }; done
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet xcodegen
+          mkdir "$RUNNER_TEMP/iphone"
+          ios/upload.sh "$RUNNER_TEMP/iphone" "$number"

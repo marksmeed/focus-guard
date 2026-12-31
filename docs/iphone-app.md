@@ -48,9 +48,23 @@ own code (`tools/FakePc`) and a real relay. On any computer with Node and Playwr
 
 These can only be tried on a real iPhone: alerts from Apple, Face ID with a real face, the camera, and opening the app from the camera app.
 
+## Sending a test copy to TestFlight
+
+`.github/workflows/testflight.yml` does this on GitHub when the number in `ios/build-number.txt` goes up. Apple takes each number once.
+The copy goes only to the testers named in App Store Connect. It needs these secrets in the repository's settings:
+
+| Secret | What it is |
+| --- | --- |
+| `APPLE_KEY` | The text of the key file from App Store Connect (Users and Access, Integrations, Team Keys, with the Admin role) |
+| `APPLE_KEY_ID` | That key's ID |
+| `APPLE_ISSUER` | The Issuer ID, above the list of keys |
+| `APPLE_TEAM` | The Team ID, on the Membership page of the developer account |
+
+Apple keeps the signing certificate, which is why the key needs the Admin role. The first run registers the app's ids and then stops, until the app has
+been made on App Store Connect.
+
 ## Before it can go in the App Store
 
-- An Apple Developer account, then signing and uploading from GitHub.
 - The relay's settings for Apple, and the file on focusguard.uk.
 - The privacy page has to cover the app, and `PrivacyInfo.xcprivacy` has to say the same.
 - The licence: the GPL needs an added permission for the App Store, from everyone who owns the code.
