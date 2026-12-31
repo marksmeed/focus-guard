@@ -2,8 +2,8 @@
 // A new version is saved as a whole and used from the next opening on, so old and new files are never mixed. Phones only
 // notice one when this file changes: give CACHE a new number with every change in this folder, and upload this file last.
 
-const CACHE = 'focusguard-37';
-const FILES = ['./', 'opening.js', 'app.js', 'link.js', 'lock.js', 'style.css', 'manifest.js', 'manifest.webmanifest', 'vendor/inter.woff2', 'vendor/jsQR.js', 'vendor/qrcode.mjs', 'icons/icon-192.png', 'icons/shield.svg'];
+const CACHE = 'focusguard-38';
+const FILES = ['./', 'opening.js', 'app.js', 'link.js', 'lock.js', 'rules.js', 'style.css', 'manifest.js', 'manifest.webmanifest', 'vendor/inter.woff2', 'vendor/jsQR.js', 'vendor/qrcode.mjs', 'icons/icon-192.png', 'icons/shield.svg'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))));
 // Taking over while a page is still loading would give it some old files and some new ones, so the page says when (opening.js).

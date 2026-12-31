@@ -49,7 +49,16 @@ class Link(context: Context, private val safe: Safe, private val alerts: SavedAl
         File(folder, "$id.json").writeWhole(kept.toString().toByteArray())
     }
 
-    private fun shown(id: String) = JSONObject().put("id", id).put("phone", secrets.getValue(id).phone).put("data", pcs.getValue(id).getJSONObject("data"))
+    private fun shown(id: String): JSONObject {
+        val pc = pcs.getValue(id)
+        return JSONObject().put("id", id).put("phone", secrets.getValue(id).phone).put("data", pc.getJSONObject("data")).put("v", pc.getJSONObject("v")).putOpt("queued", pc.optJSONObject("queued"))
+    }
+
+    /** Rules that wait for a PC that is off, so the page can show them. Null when it has had them. */
+    @Synchronized fun keep(id: String, queued: JSONObject?) {
+        pcs[id] = (pcs[id] ?: return).with("queued", queued)
+        save(id)
+    }
 
     @Synchronized fun all() = JSONArray(pcs.keys.sortedBy { pcs.getValue(it).optLong("added") }.map(::shown))
 
@@ -124,7 +133,7 @@ class Link(context: Context, private val safe: Safe, private val alerts: SavedAl
         val now = System.currentTimeMillis()
         val clock = reply.optLong("time", now) - now // How far this phone's clock is from the relay's.
         val changed = JSONObject()
-        synchronized(this) {
+        val versions = synchronized(this) {
             if (secrets[id] !== keys) throw Failure("gone") // Disconnected while it was asked.
             var pc = pcs.getValue(id)
             var have = pc.getJSONObject("have")
@@ -146,8 +155,9 @@ class Link(context: Context, private val safe: Safe, private val alerts: SavedAl
             pc = pc.with("clock", clock).with("have", have).with("v", versions).with("data", data)
             pcs[id] = pc
             if (changed.length() > 0) save(id)
+            versions
         }
-        return JSONObject().put("changed", changed).put("clock", clock).put("seenAt", now - reply.optLong("pcSeen") * 1000)
+        return JSONObject().put("changed", changed).put("v", versions).put("clock", clock).put("seenAt", now - reply.optLong("pcSeen") * 1000)
             .put("lineWorks", reply.opt("lineWorks") == true).put("line", reply.opt("line") as? String)
     }
 
@@ -163,7 +173,7 @@ class Link(context: Context, private val safe: Safe, private val alerts: SavedAl
             }
         }
         val body = Sealing.seal(command.with("id", commandId).put("n", n).toString().toByteArray(), keys.up, "up|$id|${keys.phone}")
-        call("phone.send", login(id, keys).put("body", body))
+        call("phone.send", login(id, keys).put("body", body).put("rules", command.optString("do") == "useRules")) // Rules are longer than the rest, and kept for a PC that is off.
         return commandId
     }
 

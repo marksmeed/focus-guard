@@ -740,8 +740,8 @@ Check 'Locked for two minutes: the browser stays open' 1 { @(Tabs).Count -ge $ta
 Check 'Tampering: ending the tray again and again closes the browser' 90 { Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force; -not (Get-Process msedge -ErrorAction SilentlyContinue | Where-Object MainWindowTitle) }
 Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
 
-# Google without AI answers. Our own extension isn't in the store yet, so the workflow puts another one's id in the list, one of Google's own.
-$forced = 'aapbdbdomjkkjkaonfhkkikfgjllcleb'
+# Google without AI answers, with our own extension from Chrome's store.
+$forced = (Get-Content (Join-Path $PSScriptRoot '../../src/FocusGuard.Core/ai-sites.json') -Raw | ConvertFrom-Json).extension
 $installKey = 'HKLM:\SOFTWARE\Policies\Google\Chrome\ExtensionInstallForcelist'
 $forcedKey = "HKLM:\SOFTWARE\Policies\Google\Chrome\3rdparty\extensions\$forced\policy"
 function ForcedInstalled { [bool](Get-ChildItem (Join-Path $userData "Default\Extensions\$forced") -ErrorAction SilentlyContinue) }
@@ -769,6 +769,8 @@ Start-Sleep 10
 Check 'No AI answers: Google stays open to Chrome' 1 { PlainAllowed }
 Open 'https://www.google.com/search?q=volcano'
 Check 'No AI answers: Google opens in Chrome' 40 { Tabs | Where-Object { $_.url -match '^https://www\.google\.com/' -and $_.title -and $_.title -notmatch '^(www\.)?google\.com$' } }
+Check 'No AI answers: Google shows its plain list of websites' 5 { Tabs | Where-Object url -match '^https://www\.google\.com/.*udm(=|%3D|%253D)14' }
+OpenTabs
 Set-ItemProperty (Split-Path $installKey) -Name ExtensionSettings -Value "{`"$forced`":{`"installation_mode`":`"blocked`"}}"
 Check 'No AI answers: changed settings for extensions are put right' 5 { (SafeSetting 'ExtensionSettings') -match 'force_installed' -and (SafeSetting 'ExtensionSettings') -notmatch 'blocked' }
 Remove-ItemProperty $forcedKey -Name WebResultsOnly

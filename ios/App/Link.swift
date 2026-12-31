@@ -60,7 +60,18 @@ final class Link {
         try Shared.write(JSONSerialization.data(withJSONObject: pc), to: folder.appendingPathComponent("\(id).json"))
     }
 
-    private func shown(_ id: String) -> [String: Any] { ["id": id, "phone": secrets[id]?.phone ?? "", "data": pcs[id]?["data"] ?? [:]] }
+    private func shown(_ id: String) -> [String: Any] {
+        var pc: [String: Any] = ["id": id, "phone": secrets[id]?.phone ?? "", "data": pcs[id]?["data"] ?? [:], "v": pcs[id]?["v"] ?? [:]]
+        pc["queued"] = pcs[id]?["queued"]
+        return pc
+    }
+
+    /// Rules that wait for a PC that is off, so the page can show them. Nil when it has had them.
+    func keep(_ id: String, queued: [String: Any]?) throws {
+        guard pcs[id] != nil else { return }
+        pcs[id]?["queued"] = queued
+        try save(id)
+    }
 
     func all() -> [[String: Any]] { pcs.keys.sorted { (pcs[$0]?["added"] as? Double ?? 0) < (pcs[$1]?["added"] as? Double ?? 0) }.map(shown) }
 
@@ -142,7 +153,7 @@ final class Link {
         pcs[id] = pc
         if !changed.isEmpty { try save(id) }
 
-        var answer: [String: Any] = ["changed": changed, "clock": clock, "seenAt": now - (reply["pcSeen"] as? Double ?? 0) * 1000, "lineWorks": reply["lineWorks"] as? Bool ?? false]
+        var answer: [String: Any] = ["changed": changed, "v": versions, "clock": clock, "seenAt": now - (reply["pcSeen"] as? Double ?? 0) * 1000, "lineWorks": reply["lineWorks"] as? Bool ?? false]
         if let address = reply["line"] as? String { answer["line"] = address }
         return answer
     }
@@ -158,7 +169,7 @@ final class Link {
         let commandId = Base64Url.encode(Base64Url.random(6))
         let plain = try JSONSerialization.data(withJSONObject: command.merging(["id": commandId, "n": NSNumber(value: n)]) { $1 })
         let body = try Sealing.seal(plain, with: SymmetricKey(data: keys.up), place: "up|\(id)|\(keys.phone)")
-        _ = try await call("phone.send", login(id, keys).merging(["body": body]) { $1 })
+        _ = try await call("phone.send", login(id, keys).merging(["body": body, "rules": command["do"] as? String == "useRules"]) { $1 }) // Rules are longer than the rest, and kept for a PC that is off.
         return commandId
     }
 

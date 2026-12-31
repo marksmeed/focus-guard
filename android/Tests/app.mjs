@@ -135,6 +135,38 @@ async function openAgain() {
   }
 }
 
+/** The same rules on several PCs. The second PC is made up. The page's own code sends them, through the app and the relay. */
+async function rules() {
+  const said = await page.evaluate(async () => {
+    const { loadPcs, poll, savePc, send } = await import('./link.js');
+    const { pack } = await import('./rules.js');
+    const pc = (await loadPcs())[0], set = 'S'.repeat(22), out = {};
+    const until = async test => { for (let i = 0; i < 40; i++) { await poll(pc); if (test()) return true; await new Promise(r => setTimeout(r, 500)); } return false; };
+    const told = async command => { const id = await send(pc, command); let result; await until(() => result = pc.data.now.results.find(r => r.id === id)); return result; };
+    out.start = await told({ do: 'shareRules', set, pcs: [{ id: 'L'.repeat(22), name: 'LAPTOP' }] });
+    out.sent = await until(() => pc.data.rules?.set === set);
+    const old = pc.v.rules;
+    out.used = await told({ do: 'useRules', set, newRules: await pack({ notice: 20 }), saw: { notice: pc.data.rules.prints.notice } });
+    out.newer = await until(() => pc.v.rules > old && pc.data.rules.parts.notice === 20);
+    out.long = await told({ do: 'useRules', set, newRules: 'x'.repeat(9000), saw: { notice: '' } }); // The relay takes one this long only for rules.
+    pc.queued = { v: pc.v.rules, until: Date.now() + 3600_000, parts: { notice: 15 } };
+    await savePc(pc);
+    return { ...out, v: pc.v.rules };
+  });
+  const all = JSON.stringify(said);
+  check('A PC can have the same rules as another', said.start?.ok && said.sent, all);
+  check('and gets new ones from the phone', said.used?.ok && said.newer, all);
+  check('Long rules reach the PC, which refuses what it can’t read', said.long?.ok === false, all);
+  await stopAndStart();
+  const kept = () => page.evaluate(async () => { const [pc] = await (await import('./link.js')).loadPcs(); return { queued: pc.queued, v: pc.v.rules }; });
+  const after = await kept();
+  check('Rules waiting for a PC are still there when it opens again', after.queued?.parts.notice === 15 && after.queued.v === said.v && after.v === said.v, JSON.stringify([after, said.v]));
+  await page.evaluate(async () => { const link = await import('./link.js'); const [pc] = await link.loadPcs(); delete pc.queued; await link.savePc(pc); });
+  check('and can be taken away', !(await kept()).queued);
+  await page.fill('#lock input', '2468');
+  await press('Unlock');
+}
+
 async function camera() {
   await press('Scan the code');
   check('Android asks about the camera', await tapOn(/^(While using the app|Allow only while using the app)$/i));
@@ -251,7 +283,7 @@ if (old) {
   await picture('old-phone');
 } else {
   await look();
-  for (const part of [lookRound, camera, connect, openAgain, alerts, fingerprint, disconnect]) {
+  for (const part of [lookRound, camera, connect, openAgain, rules, alerts, fingerprint, disconnect]) {
     try { await part(); }
     catch (e) {
       check(part.name, false, e.message.slice(0, 1500));

@@ -34,9 +34,10 @@ await page.addInitScript(() => {
   window.asked = [];
   window.alertsAnswer = 'denied';
   const does = {
-    pcs: () => [], alerts: () => [], get: ({ id }) => kept[id] ?? null, put: ({ item }) => { kept[item.id] = item; localStorage.kept = JSON.stringify(kept); },
+    pcs: () => window.pc ? [structuredClone(pc)] : [], alerts: () => [], get: ({ id }) => kept[id] ?? null, put: ({ item }) => { kept[item.id] = item; localStorage.kept = JSON.stringify(kept); },
     delete: ({ id }) => { delete kept[id]; localStorage.kept = JSON.stringify(kept); },
     face: () => ({ ...face }), faceOn: () => face.on = true, faceOff: () => { face.on = false; face.changed = false; delete localStorage.faceChanged; }, faceCheck: () => false,
+    poll: () => ({ changed: { rules: {} }, v: { rules: 7 }, clock: 0, seenAt: 0, lineWorks: false }), keep: ({ queued }) => { pc.queued = queued ?? undefined; },
     askAlerts: () => alertsAnswer, alertAddress: ({ make }) => make ? { endpoint: 'https://fcm.googleapis.com/fcm/send/ab', p256dh: 'BAAA', auth: 'AAAA' } : null,
   };
   window.android = {
@@ -102,6 +103,20 @@ check('Back leaves the app from there too', !await back());
 await page.fill('#lock input', '1234');
 await page.click('#lock .primary');
 await has('A new fingerprint on the phone is noticed', 'A fingerprint or face was added or removed on this phone');
+
+const news = await page.evaluate(async () => {
+  window.pc = { id: 'x'.repeat(22), phone: 'p', data: {}, v: {} };
+  const link = await import('./link.js');
+  const [pc] = await link.loadPcs();
+  const changed = await link.poll(pc);
+  pc.queued = { v: pc.v.rules, until: 5, parts: { notice: 5 } };
+  await link.savePc(pc);
+  const waiting = (await link.loadPcs())[0].queued;
+  delete pc.queued;
+  await link.savePc(pc);
+  return { changed, v: pc.v, waiting, after: (await link.loadPcs())[0].queued };
+});
+check('Rules waiting for a PC that is off are kept, then forgotten', news.changed.join() === 'rules' && news.v.rules === 7 && news.waiting?.v === 7 && news.waiting.parts.notice === 5 && !news.after, news);
 
 await browser.close();
 server.close();

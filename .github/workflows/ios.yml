@@ -21,6 +21,8 @@ jobs:
         run: |
           npm install --no-save --prefix ios/Tests playwright-core@1
           node ios/Tests/page.mjs
+      - name: What an upload asks Apple
+        run: node ios/Tests/apple.mjs
 
   app:
     runs-on: macos-26
@@ -76,10 +78,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Build for an iPhone, without signing
+      - name: Build for an iPhone, without Apple's signature
         working-directory: ios
         run: |
           HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet xcodegen
-          xcodegen --quiet
-          xcodebuild build -project FocusCollie.xcodeproj -scheme FocusCollie -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build-iphone CODE_SIGNING_ALLOWED=NO -quiet
-          ls build-iphone/Build/Products/Release-iphoneos/FocusCollie.app
+          mkdir "$RUNNER_TEMP/iphone"
+          ./archive.sh "$RUNNER_TEMP/iphone"

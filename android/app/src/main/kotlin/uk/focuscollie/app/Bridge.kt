@@ -36,6 +36,7 @@ class Bridge(private val screen: MainActivity) {
             "pcs" -> return app.link.all()
             "pair" -> return app.link.pair(text("pc"), text("secret"), text("pcPublic"), text("name"))
             "poll" -> return app.link.poll(text("pc"), asked.optBoolean("line", true))
+            "keep" -> app.link.keep(text("pc"), asked.optJSONObject("queued"))
             "send" -> return app.link.send(text("pc"), asked.getJSONObject("command"))
             "leave" -> app.link.leave(text("pc"))
             "forget" -> app.link.forget(text("pc"))

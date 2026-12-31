@@ -50,8 +50,8 @@ name.
 - **Phone to PC** messages hold `n`, a number that always rises (the phone's clock in milliseconds, corrected to the relay's, or the last `n` + 1).
   The PC saves the highest `n` it has accepted and ignores anything not above it, so a message can't be repeated.
   It also refuses messages whose `n` is more than 10 minutes from the relay's clock, so an old "allow 30 minutes" does
-  nothing. The relay's clock is used because the child can change the PC's.
-- **PC to phone** messages are snapshots, one per slot (`now`, `apps`, `activity`, `sites`, and `report` or `preview` when one was asked for). A newer one replaces the older one.
+  nothing. Only rules from another PC can wait for longer (see One set of rules). The relay's clock is used because the child can change the PC's.
+- **PC to phone** messages are snapshots, one per slot (`now`, `apps`, `activity`, `sites`, `rules` while PCs share them, and `report` or `preview` when one was asked for). A newer one replaces the older one.
   Each holds `v`, the relay's time in milliseconds, which only rises, and the phone ignores an older one. Results of recent commands travel in `now`.
 
 ## What the relay stores
@@ -60,7 +60,7 @@ name.
 | --- | --- |
 | Random id and token hash for each PC and phone, and when each last connected | Until removed, or a year unused |
 | The latest sealed snapshots | Until replaced |
-| Sealed messages waiting for the PC | 10 minutes |
+| Sealed messages waiting for the PC | 10 minutes, or up to 14 days for rules from another PC |
 | Where to send each phone an alert if its PC goes quiet, and that alert, sealed for the phone | Until replaced, or alerts or blocking are turned off |
 | The same for a PC that said goodbye and isn't heard from for two days | The same, or this alert is turned off |
 | Hashed connection address, for rate limits | About an hour |
@@ -224,6 +224,28 @@ the accounts that became ordinary ones, `from` when this phone was connected too
 - Without a phone it takes the parent PIN, the memorable word and a code emailed after a 24 hour wait. The phones and the parent's email are told, and
   `cancelParentPassword` stops it. An email address or word that was changed less than 7 days ago can't be used. That week goes by the website's clock.
 - The PC's parent PIN by itself can neither set that password nor make the child an administrator again.
+
+## One set of rules
+
+A child's PCs can have the same rules. The PCs never talk to each other: a parent's phone that is connected to all of them carries the rules, and nothing changes
+on a PC until a parent has seen what does and said yes.
+
+- **Shared:** the times and limits of app groups, websites, daily limits for websites, extra time for revision, account hours, homework times, holidays and the warning before closing.
+  **Each PC's own:** which of its apps are in which group, the PIN, the phones, and the time used. So a limit of an hour is an hour on each PC.
+- `shareRules` gives a PC the random id of the set and the names of the others. From then on it keeps `rules` up to date for each of its phones: every shared part, a
+  fingerprint of each, and which were changed at that PC and when. Before that, no rules leave the PC this way.
+- The phone compares the PCs itself (`phone/rules.js`), puts every difference in words, and lets the parent choose which PC's rules to use for each part.
+  Rules it can't put in words, from a newer version for example, can't be used.
+- `useRules` takes the chosen parts to each PC that has something else, with the fingerprints of what the parent saw there. If any of it has changed since, or anything in it is
+  unknown or couldn't have been chosen by a parent, the PC changes nothing and says why.
+- `useRules` can wait 14 days for a PC that is off. How long is inside the seal. Only the last one from each phone counts.
+- Free time, homework mode and website changes made on the phone go to every PC of the set that is on. They aren't kept for one that is off, because
+  free time for one evening isn't for another.
+- What is changed at a PC stays there until a parent uses it on the others from the phone. The phones get one alert, 2 minutes after the last change.
+- Groups are the same if they have the same name, whatever their ids. Today's time goes along when an id changes.
+- If account hours would lock every account on a PC, the phone asks about that, as the Parent panel does.
+- Stop sharing, on a phone or with the PIN at the PC, leaves the rules as they are. It also stops when the last phone is removed.
+- Raise `SharedRules.Format`, and `FORMAT` in `phone/rules.js`, whenever a shared record changes. A test fails until then. PCs with different formats can't exchange rules until they are updated.
 
 ## The phone app's own lock
 

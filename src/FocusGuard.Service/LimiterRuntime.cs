@@ -80,6 +80,8 @@ public sealed class LimiterRuntime
 
     /// <summary>The connected phones, set by the phone link.</summary>
     public Func<List<PhoneSummary>>? PhonesSource { get; set; }
+    /// <summary>The names of the PCs with the same rules as this one, the same way.</summary>
+    public Func<List<string>?>? SharedWithSource { get; set; }
 
     private readonly List<(ActivityEntry Entry, bool Again, string? Kind)> _notedEarly = new();
     private Action<ActivityEntry, bool, string?>? _tellPhones;
@@ -2183,6 +2185,7 @@ public sealed class LimiterRuntime
                 PinAsk = PinApproval.Current(now),
                 AccountAsk = AccountApproval.Current(now),
                 Phones = PhonesSource?.Invoke() ?? new List<PhoneSummary>(),
+                SharedWith = SharedWithSource?.Invoke() ?? new List<string>(),
                 Lists = ListsInUse(),
                 ListsCheckedAt = ListsCheckedAt,
                 ListsChecking = ListsChecking,

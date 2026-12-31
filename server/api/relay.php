@@ -20,6 +20,7 @@ header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
 const MESSAGE_SECONDS = 600;      // how long a phone's message waits for the PC
+const RULES_SECONDS = 1209600;    // and rules from another of the parent's PCs, for one that is off: 14 days
 const OFFER_SECONDS = 1200;       // a little longer than the PC keeps its side
 const IDLE_SECONDS = 30;          // how often a PC asks while no phone has the app open; most of the server's work
 const LINE_IDLE_SECONDS = 300;    // under MESSAGE_SECONDS, so a missed nudge never loses a message; the same for a PC with a line open, which is told when there is something to collect
@@ -34,7 +35,8 @@ const AWAY_SECONDS = 172800;      // a PC that said goodbye can be off for this 
 const QUIET_KEEP_SECONDS = 86400; // a phone that is off still gets one when it is next on
 const MAX_PHONES = 10;
 const MAX_WAITING = 50;
-const SLOTS = ['now' => 65536, 'apps' => 262144, 'activity' => 131072, 'sites' => 262144, 'report' => 262144, 'preview' => 204800];
+const RULES_LENGTH = 60000;       // the most that fits in fg_messages is 65535
+const SLOTS = ['now' => 65536, 'apps' => 262144, 'activity' => 131072, 'sites' => 262144, 'report' => 262144, 'preview' => 204800, 'rules' => 262144];
 const PUSH_HOSTS = '/^(web\.push\.apple\.com|fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|[a-z0-9-]+(\.[a-z0-9-]+)?\.notify\.windows\.com)$/';
 const APPLE_PHONE = '#^https://api(\.sandbox)?\.push\.apple\.com/3/device/[0-9a-f]{64,200}$#D'; // the iPhone app; the Home Screen app has an address on web.push.apple.com
 const APPLE_APP = 'uk.focuscollie.app';
@@ -293,10 +295,13 @@ function handle(PDO $db, array $config, array $in, ?string &$tell): array {
                 ];
 
             case 'phone.send':
-                $body = body($in, 8192);
+                // Rules for a PC are longer than other messages and wait for longer, but only the last ones count.
+                $rules = ($in['rules'] ?? null) === true;
+                $body = body($in, $rules ? RULES_LENGTH : 8192);
                 $waiting = (int)run($db, 'SELECT COUNT(*) FROM fg_messages WHERE phone = ? AND expires > ?', [$phone, $now])->fetchColumn();
                 if ($waiting >= MAX_WAITING) throw new Refusal('too many', 429);
-                run($db, 'INSERT INTO fg_messages (pc, phone, kind, body, expires) VALUES (?, ?, ?, ?, ?)', [$pc, $phone, 'command', $body, $now + MESSAGE_SECONDS]);
+                if ($rules) run($db, "DELETE FROM fg_messages WHERE phone = ? AND kind = 'rules'", [$phone]);
+                run($db, 'INSERT INTO fg_messages (pc, phone, kind, body, expires) VALUES (?, ?, ?, ?, ?)', [$pc, $phone, $rules ? 'rules' : 'command', $body, $now + ($rules ? RULES_SECONDS : MESSAGE_SECONDS)]);
                 run($db, 'UPDATE fg_phones SET seen = ? WHERE id = ?', [$now, $phone]);
                 $tell = $pc;
                 return [];
