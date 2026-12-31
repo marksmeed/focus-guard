@@ -39,7 +39,9 @@ class Link(context: Context, private val safe: Safe, private val alerts: SavedAl
             val kept = JSONObject(String(safe.get("pc.$id") ?: continue))
             secrets[id] = Secrets(kept.getString("phone"), kept.getString("token"), Base64Url.decode(kept.getString("up"))!!, Base64Url.decode(kept.getString("down"))!!)
             pcs[id] = pc
-        } catch (e: Exception) { Log.w(TAG, "Couldn't open a PC", e) }
+        } catch (e: Failure) { throw e } // Tried again when the page next asks. See Safe.get.
+        catch (_: IOException) { throw Failure("slow") }
+        catch (e: Exception) { Log.w(TAG, "Couldn't open a PC", e) }
     }
 
     private fun save(id: String) {

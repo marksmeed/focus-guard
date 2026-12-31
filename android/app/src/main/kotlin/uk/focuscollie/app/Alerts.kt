@@ -104,7 +104,7 @@ class Alerts(private val context: Context, private val safe: Safe, private val l
 
     /** New keys are made next time. */
     @Synchronized fun stop() {
-        val keys = safe.get(NAME)?.let { JSONObject(String(it)) }
+        val keys = runCatching { safe.get(NAME)?.let { JSONObject(String(it)) } }.getOrNull()
         safe.delete(NAME)
         address = null
         if (keys != null) try { register(keys, delete = true) } catch (e: Exception) { Log.w(TAG, "Google wasn't told", e) } // It can't be read any more either way.

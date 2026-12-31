@@ -270,6 +270,27 @@ async function fingerprint() {
   check('A fingerprint opens the app', await until(() => page.evaluate(() => !document.getElementById('lock'))), await page.locator('body').innerText());
 }
 
+/** What was kept can't be opened, as when the phone's Keystore fails. The app must not take that for a new phone and forget the PIN. */
+async function unreadable() {
+  const files = shell(`run-as ${APP} ls no_backup/safe`).split(/\s+/).filter(name => name === 'app.lock' || name.startsWith('pc.'));
+  check('The PIN and the keys are where this expects them', files.length === 2, files.join(' '));
+  for (const file of files) {
+    const what = file === 'app.lock' ? 'the phone PIN' : 'a PC’s keys';
+    shell(`am force-stop ${APP}`);
+    shell(`run-as ${APP} sh -c 'cp no_backup/safe/${file} cache/kept; echo damaged-damaged-damaged > no_backup/safe/${file}'`);
+    await stopAndStart();
+    await has(`If ${what} can’t be read, it says so`, 'FocusCollie didn’t open', 30);
+    check('and offers nothing else', !await page.getByText(/Choose a phone PIN|Connect to your child/).count());
+    shell(`am force-stop ${APP}`);
+    shell(`run-as ${APP} sh -c 'cp cache/kept no_backup/safe/${file}; rm cache/kept'`);
+    await stopAndStart();
+    await has('Once it can be read again, the app is as it was', 'FocusCollie is locked', 30);
+  }
+  await page.fill('#lock input', '2468');
+  await press('Unlock');
+  await has('and the phone PIN still opens it', 'Sam’s PC');
+}
+
 async function disconnect() {
   await tab('settings');
   await page.locator('button', { hasText: 'Disconnect from' }).click();
@@ -306,7 +327,7 @@ if (old) {
   await picture('old-phone');
 } else {
   await look();
-  for (const part of [lookRound, camera, connect, openAgain, rules, alerts, fingerprint, disconnect]) {
+  for (const part of [lookRound, camera, connect, openAgain, rules, alerts, fingerprint, unreadable, disconnect]) {
     try { await part(); }
     catch (e) {
       check(part.name, false, e.message.slice(0, 1500));
