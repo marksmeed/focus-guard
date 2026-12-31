@@ -1,5 +1,5 @@
 // The app itself in an emulator, against the PC's own code (tools/FakePc) behind a real relay. ios/Tests/pc.sh starts those.
-//   node android/Tests/app.mjs <app-debug.apk> <folder of pc.sh> [folder for pictures]     Needs adb and playwright-core.
+//   node android/Tests/app.mjs <app-debug.apk> <folder of pc.sh> [folder for pictures] [app-release.apk]     Needs adb and playwright-core.
 import { execFileSync } from 'node:child_process';
 import { sign } from 'node:crypto';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
 const { _android } = createRequire(import.meta.url)('playwright-core');
-const [apk, pc, pictures] = process.argv.slice(2);
+const [apk, pc, pictures, released] = process.argv.slice(2);
 const APP = 'uk.focuscollie.app';
 const RELAY = 'http://10.0.2.2:8090/api/relay.php';
 const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', maxBuffer: 1e8, timeout: 90_000 });
@@ -28,8 +28,10 @@ const picture = async name => {
 /** What Android itself shows, such as its own questions and the list of alerts. */
 const screen = () => { try { return shell('uiautomator dump /sdcard/ui.xml > /dev/null; cat /sdcard/ui.xml'); } catch { return ''; } };
 async function tapOn(words, seconds = 20) {
-  const place = await until(() => [...screen().matchAll(/<node [^>]*>/g)].map(m => m[0]).filter(n => words.test(/ text="([^"]*)"/.exec(n)?.[1] ?? '') || words.test(/ content-desc="([^"]*)"/.exec(n)?.[1] ?? ''))
-    .map(n => /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(n)?.slice(1).map(Number)).find(Boolean), seconds);
+  return tapNode(n => words.test(/ text="([^"]*)"/.exec(n)?.[1] ?? '') || words.test(/ content-desc="([^"]*)"/.exec(n)?.[1] ?? ''), seconds);
+}
+async function tapNode(test, seconds = 20, which = 0) {
+  const place = await until(() => [...screen().matchAll(/<node [^>]*>/g)].map(m => m[0]).filter(test).map(n => /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(n)?.slice(1).map(Number)).filter(Boolean)[which], seconds);
   if (!place) return false;
   shell(`input tap ${(place[0] + place[2]) >> 1} ${(place[1] + place[3]) >> 1}`);
   return true;
@@ -276,6 +278,26 @@ async function disconnect() {
   check('and keeps nothing about the PC', !shell(`run-as ${APP} find no_backup -type f`).includes('pcs/') , shell(`run-as ${APP} find no_backup -type f`));
 }
 
+/** The app as it goes to Google Play. Its page can't be reached from here, so this uses what is on the screen. */
+async function release() {
+  adb('uninstall', APP);
+  adb('install', released);
+  shell(`am start -W -n ${APP}/.MainActivity`);
+  check('Release: it opens', await tapOn(/^Look round with a made-up PC$/, 60), screen().slice(-1500));
+  for (const field of [0, 1]) {
+    await tapNode(n => n.includes('class="android.widget.EditText"'), 20, field);
+    await sleep(1500);
+    shell('input text 1234');
+    await sleep(1000);
+  }
+  shell('input keyevent KEYCODE_ENTER');
+  check('Release: a PIN can be chosen, and every part answers', await until(() => /This PC is made up/.test(screen())), screen().replaceAll(/<node[^>]* text="([^"]*)"[^>]*>/g, '$1 ').slice(0, 800));
+  await picture('18-release');
+  shell(`am force-stop ${APP}`);
+  shell(`am start -W -n ${APP}/.MainActivity`);
+  check('Release: it is locked when it opens again', await until(() => /FocusCollie is locked/.test(screen()), 60));
+}
+
 start();
 const old = await until(() => /needs a newer Android System WebView/.test(screen()), version < 33 ? 30 : 1);
 if (old) {
@@ -293,6 +315,7 @@ if (old) {
     }
   }
   await device.close();
+  if (released) try { await release(); } catch (e) { check('Release', false, e.message.slice(0, 1500)); }
 }
 const crashes = adb('logcat', '-d', '-b', 'crash');
 check('The app never crashed', !crashes.includes(APP), crashes.slice(-3000));

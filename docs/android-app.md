@@ -52,9 +52,16 @@ is signed with. Without it, the camera app opens the website's phone app.
 test copy (an APK) on the run's page. It then runs the app in emulators against the PC's own code (`tools/FakePc`) and a real relay, with a
 real alert through Google. `node android/Tests/page.mjs` checks the page on any computer with Node and Playwright.
 
+## A copy for Google Play
+
+Each run of `android.yml` prints the bundle (AAB) in the log of its `build` job, unsigned. Put the lines that start with `BUNDLE` back together
+(base64), check the sum, sign it with `jarsigner` and the upload key, and upload it in the Play Console. `versionCode` in
+`android/app/build.gradle.kts` has to go up each time. An internal test reaches up to 100 chosen people and needs no finished store page.
+
 ## Before anyone else gets it
 
-- A signing key that is kept safe for as long as the app exists. An app signed with another key can't update it.
+- Google makes and keeps the key that signs the app on people's phones, unless it is changed before the first open test. We sign the bundle with an
+  upload key, which isn't in this repository. Google can replace that one if it is lost.
 - `assetlinks.json` on focusguard.uk.
 - The privacy page has to cover the app, and Google Play's Data safety form has to say the same.
 - For Google Play: a developer account, and the tests with other people that Google asks of new ones.
