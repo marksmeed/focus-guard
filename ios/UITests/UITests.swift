@@ -49,6 +49,7 @@ final class UITests: XCTestCase {
             let up = thing.frame.midY > middle
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: up ? 0.5 : 0.25))
             from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: up ? 0.25 : 0.5)))
+            Thread.sleep(forTimeInterval: 1) // Asking while it still scrolls can fail the test.
         }
     }
 
