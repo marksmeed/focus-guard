@@ -36,8 +36,9 @@ jobs:
         run: |
           mkdir test-copy
           cp android/app/build/outputs/apk/debug/app-debug.apk test-copy/
-          # Signed with this computer's own test key, which is thrown away.
-          "$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner" sign --ks ~/.android/debug.keystore --ks-pass pass:android --out test-copy/app-release.apk android/app/build/outputs/apk/release/app-release-unsigned.apk
+          # Signed with a key that is only for this run.
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -storepass android -alias test -keyalg RSA -keysize 2048 -dname CN=Test
+          "$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner" sign --ks "$RUNNER_TEMP/test.jks" --ks-pass pass:android --out test-copy/app-release.apk android/app/build/outputs/apk/release/app-release-unsigned.apk
           ls -l test-copy
       # What Google Play takes, not signed yet. See docs/android-app.md.
       - name: The bundle in the log
