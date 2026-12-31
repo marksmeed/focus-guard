@@ -11,6 +11,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     private(set) var view: WKWebView!
     private let bridge = Bridge()
     private var started = false
+    private var cleared = false
     private var waiting: String?
 
     override private init() {
@@ -34,6 +35,12 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// iOS can start an app before the phone is unlocked, when the keys can't be read and it would look like a new install.
     private func open() async {
         while !UIApplication.shared.isProtectedDataAvailable { try? await Task.sleep(nanoseconds: 300_000_000) }
+        #if DEBUG
+        if !cleared, ProcessInfo.processInfo.arguments.contains("-fresh") { // For UITests. Link.swift clears the rest.
+            await WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+        }
+        cleared = true
+        #endif
         await tellAlerts()
         view.load(URLRequest(url: Self.home))
     }
