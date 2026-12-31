@@ -56,9 +56,9 @@ final class SealingTests: XCTestCase {
     func testTheKeychainKeepsAndForgets() throws {
         try Keychain.set("test", Data("a".utf8))
         try Keychain.set("test", Data("b".utf8))
-        XCTAssertEqual(Keychain.get("test"), Data("b".utf8))
+        XCTAssertEqual(try Keychain.get("test"), Data("b".utf8))
         Keychain.delete("test")
-        XCTAssertNil(Keychain.get("test"))
+        XCTAssertNil(try Keychain.get("test"))
     }
 
     func testACodeInAPhotoIsRead() throws {

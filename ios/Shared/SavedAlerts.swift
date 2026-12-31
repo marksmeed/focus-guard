@@ -8,11 +8,11 @@ struct AlertKeys: Codable {
 
     private static let name = "alerts"
 
-    static func load() -> AlertKeys? { Keychain.get(name).flatMap { try? JSONDecoder().decode(AlertKeys.self, from: $0) } }
+    static func load() throws -> AlertKeys? { try Keychain.get(name).flatMap { try? JSONDecoder().decode(AlertKeys.self, from: $0) } }
 
     static func make() throws -> AlertKeys {
         let keys = AlertKeys(own: P256.KeyAgreement.PrivateKey().rawRepresentation, auth: Base64Url.random(16))
-        try Keychain.set(name, JSONEncoder().encode(keys))
+        try Keychain.set(name, JSONEncoder().encode(keys), whileLocked: true) // AlertService runs then as well.
         return keys
     }
 

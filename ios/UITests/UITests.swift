@@ -7,7 +7,7 @@ final class UITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-installed", "NO"] // Link.swift then clears what an earlier test left, as for a new install.
+        app.launchArguments = ["-fresh"] // Link.swift then clears what an earlier test left, as for a new install.
     }
 
     private func openAgain() {
@@ -38,26 +38,35 @@ final class UITests: XCTestCase {
         let kinds = [XCUIElement.ElementType.button, .switch, .toggle].map { NSNumber(value: $0.rawValue) }
         let button = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "elementType IN %@ AND label \(exactly ? "==" : "BEGINSWITH") %@", kinds, label)).firstMatch
         if !button.waitForExistence(timeout: 15) { picture("failed"); XCTFail("No button \(label):\n\(app.debugDescription.prefix(6000))", file: file, line: line) }
-        reach(button)
-        button.tap()
+        tap(button, inBar: ["Home", "Requests", "Apps", "Websites", "Settings"].contains(label))
     }
 
-    /// Scrolls until something isn't behind the bar at the bottom, the keyboard or the clock. Drags above the keyboard, which would type.
-    private func reach(_ thing: XCUIElement) {
-        let middle = app.frame.midY
-        for _ in 0..<8 where !thing.isHittable {
-            let up = thing.frame.midY > middle
+    /// Scrolls until something isn't behind the bar at the bottom, the keyboard or the clock, and taps the place where it is.
+    /// Asking iOS whether it can be tapped, as tap() does too, fails the test when the page is drawn again at that moment.
+    private func tap(_ thing: XCUIElement, inBar: Bool = false) {
+        let screen = app.frame
+        var place = thing.frame
+        for _ in 0..<8 where !inBar {
+            let keyboard = app.keyboards.firstMatch
+            let bottom = keyboard.exists ? keyboard.frame.minY - 60 : screen.maxY - 100
+            if !place.isEmpty && place.midY > 80 && place.maxY < bottom { break }
+            let up = place.midY > screen.midY
+            // Above the keyboard, where a drag would type.
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: up ? 0.5 : 0.25))
             from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: up ? 0.25 : 0.5)))
-            Thread.sleep(forTimeInterval: 1) // Asking while it still scrolls can fail the test.
+            Thread.sleep(forTimeInterval: 1)
+            _ = thing.waitForExistence(timeout: 5)
+            let before = place
+            place = thing.frame
+            if place == before { break } // It doesn't scroll, as in a box over the page.
         }
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: place.midX, dy: place.midY)).tap()
     }
 
     private func type(_ text: String, into label: String, file: StaticString = #filePath, line: UInt = #line) {
         let field = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "(elementType == %d OR elementType == %d) AND label BEGINSWITH %@", XCUIElement.ElementType.textField.rawValue, XCUIElement.ElementType.secureTextField.rawValue, label)).firstMatch
         if !field.waitForExistence(timeout: 15) { picture("failed"); XCTFail("No box \(label):\n\(app.debugDescription.prefix(6000))", file: file, line: line) }
-        reach(field)
-        field.tap()
+        tap(field)
         field.typeText(text)
     }
 

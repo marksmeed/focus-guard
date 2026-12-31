@@ -5,13 +5,25 @@ import WebKit
 /// Answers what the page asks the app (Web/native.js). Every answer is { ok } or { error }.
 @MainActor
 final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
-    private let link = Link()
+    private var made: Link?
+
+    /// Made when the page first asks, which is after the phone was unlocked (Page.open).
+    private func link() throws -> Link {
+        if let made { return made }
+        let link = try Link()
+        made = link
+        return link
+    }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
         guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.protocol == Page.scheme, let asked = message.body as? [String: Any], let op = asked["op"] as? String
         else { return (nil, "Not allowed") }
         do { return (["ok": try await answer(op, asked) ?? NSNull()], nil) }
         catch let failure as Link.Failure { return (["error": failure.code], nil) }
+        catch let failure as Keychain.Failure {
+            NSLog("FocusCollie: %@: the Keychain said %d", op, failure.status)
+            return (["error": "slow"], nil) // The page then says to open the app again, and changes nothing.
+        }
         catch {
             NSLog("FocusCollie: %@ failed: %@", op, String(describing: error))
             return (["error": "failed"], nil)
@@ -26,16 +38,16 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
         switch op {
         case "started": Page.shared.hasStarted()
 
-        case "pcs": return link.all()
-        case "pair": return try await link.pair(pc: text("pc"), secret: text("secret"), pcPublic: text("pcPublic"), name: text("name"))
-        case "poll": return try await link.poll(text("pc"), line: asked["line"] as? Bool ?? true)
-        case "keep": try link.keep(text("pc"), queued: asked["queued"] as? [String: Any])
-        case "send": return try await link.send(text("pc"), asked["command"] as? [String: Any] ?? [:])
-        case "leave": try await link.leave(text("pc"))
-        case "forget": try link.forget(text("pc"))
+        case "pcs": return try link().all()
+        case "pair": return try await link().pair(pc: text("pc"), secret: text("secret"), pcPublic: text("pcPublic"), name: text("name"))
+        case "poll": return try await link().poll(text("pc"), line: asked["line"] as? Bool ?? true)
+        case "keep": try link().keep(text("pc"), queued: asked["queued"] as? [String: Any])
+        case "send": return try await link().send(text("pc"), asked["command"] as? [String: Any] ?? [:])
+        case "leave": try await link().leave(text("pc"))
+        case "forget": try link().forget(text("pc"))
 
         // The app lock (phone/lock.js). Beside the keys, so one can't be cleared without the other.
-        case "get": return Keychain.get("app.\(try text("id"))").flatMap { try? JSONSerialization.jsonObject(with: $0) }
+        case "get": return try Keychain.get("app.\(try text("id"))").flatMap { try? JSONSerialization.jsonObject(with: $0) }
         case "put":
             guard let item = asked["item"] as? [String: Any], let id = item["id"] as? String else { throw Link.Failure(code: "bad item") }
             try Keychain.set("app.\(id)", JSONSerialization.data(withJSONObject: item))
@@ -49,7 +61,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
         case "stopAlerts": Alerts.shared.stop(); return true
         case "badge": try await UNUserNotificationCenter.current().setBadgeCount(max(0, (asked["count"] as? NSNumber)?.intValue ?? 0))
 
-        case "face": return FaceLock.shared.state()
+        case "face": return try FaceLock.shared.state()
         case "faceOn": return await FaceLock.shared.turnOn()
         case "faceOff": FaceLock.shared.turnOff()
         case "faceCheck": return await FaceLock.shared.check()

@@ -69,6 +69,10 @@ foreach (['https://api.push.apple.com/3/device/../x', 'https://api.push.apple.co
 $save(['apple_key' => null] + $settings);
 check('not set up yet', 'apple not set up', $push('https://api.push.apple.com/3/device/' . str_repeat('a', 64))['error'] ?? null);
 
+$save(['apple_key' => 'not a key', 'apple_key_id' => 'OTHER'] + $settings);
+check('a key that can\'t be used only stops Apple\'s', 'apple not set up', $push('https://api.push.apple.com/3/device/' . str_repeat('a', 64))['error'] ?? null);
+check('the note is only for this server', '0600', substr(sprintf('%o', fileperms("$folder/apple-note.json")), -4));
+
 foreach ($running as $process) { proc_terminate($process); proc_close($process); }
 $db = new PDO($settings['dsn'], $settings['user'], $settings['password']);
 $db->prepare('DELETE FROM fg_pcs WHERE id = ?')->execute([$pc['pc']]);

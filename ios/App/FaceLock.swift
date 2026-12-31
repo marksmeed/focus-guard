@@ -9,14 +9,14 @@ final class FaceLock {
     private static let name = "face"
     private var asking: LAContext?
 
-    /// Which faces and fingerprints are set up, as a hash that changes with them. Nil if there are none or they can't be used now.
+    /// Which faces and fingerprints are set up, as a hash that changes with them. Nil if there are none, they can't be used now, or iOS doesn't say which.
     private func enrolled(_ context: LAContext = LAContext()) -> Data? {
         guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else { return nil }
-        return context.evaluatedPolicyDomainState ?? Data("unknown".utf8)
+        return context.evaluatedPolicyDomainState
     }
 
-    func state() -> [String: Bool] {
-        let kept = Keychain.get(Self.name), now = enrolled()
+    func state() throws -> [String: Bool] {
+        let kept = try Keychain.get(Self.name), now = enrolled()
         return ["can": now != nil, "on": kept != nil && kept == now, "changed": kept != nil && now != nil && kept != now]
     }
 
@@ -40,8 +40,8 @@ final class FaceLock {
     func turnOff() { Keychain.delete(Self.name) }
 
     func check() async -> Bool {
-        guard state()["on"] == true else { return false }
-        return await ask("Open FocusCollie.") && state()["on"] == true
+        guard (try? state())?["on"] == true else { return false }
+        return await ask("Open FocusCollie.") && (try? state())?["on"] == true
     }
 
     func stop() {

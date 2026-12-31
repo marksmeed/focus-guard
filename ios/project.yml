@@ -34,7 +34,7 @@ targets:
         UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: false }
         NSCameraUsageDescription: FocusCollie uses the camera to scan the code that your child’s PC shows.
         NSFaceIDUsageDescription: FocusCollie can use Face ID to open, instead of your phone PIN.
-        NSAppTransportSecurity: { NSAllowsLocalNetworking: true } # For the tests. The addresses in a release are all https.
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true } # For the tests. archive.sh takes it out.
         ITSAppUsesNonExemptEncryption: false # It only uses the encryption in iOS (CryptoKit and WebKit).
     entitlements:
       path: App/FocusCollie.entitlements

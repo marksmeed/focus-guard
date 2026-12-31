@@ -143,7 +143,7 @@ function nudge(?PDO &$db, array $config, string $id): void {
 /** A note signed with an ES256 key (RFC 7519). */
 function signedNote(array $header, array $claims, string $key): string {
     $input = b64u(json_encode($header)) . '.' . b64u(json_encode($claims, JSON_UNESCAPED_SLASHES));
-    if (!openssl_sign($input, $der, $key, OPENSSL_ALGO_SHA256)) throw new RuntimeException('Could not sign');
+    if (!@openssl_sign($input, $der, $key, OPENSSL_ALGO_SHA256)) throw new RuntimeException('Could not sign');
     // OpenSSL writes SEQUENCE { INTEGER r, INTEGER s }; the note needs r and s as 32 bytes each.
     $at = 2;
     $raw = '';
@@ -167,8 +167,11 @@ function appleNote(array $config): string {
     $kept = json_decode((string)@file_get_contents($file), true);
     if (is_array($kept) && ($kept['at'] ?? 0) > time() - 2700 && $kept['at'] <= time() && ($kept['key'] ?? null) === $config['apple_key_id']) return $kept['note'];
     $note = signedNote(['alg' => 'ES256', 'kid' => $config['apple_key_id']], ['iss' => $config['apple_team'], 'iat' => time()], $config['apple_key']);
-    file_put_contents($file, json_encode(['at' => time(), 'key' => $config['apple_key_id'], 'note' => $note]), LOCK_EX);
-    chmod($file, 0600);
+    $new = @tempnam(dirname($file), 'note'); // Only this server's own account can read what tempnam makes.
+    if (!$new || dirname($new) !== dirname($file) || file_put_contents($new, json_encode(['at' => time(), 'key' => $config['apple_key_id'], 'note' => $note])) === false || !rename($new, $file)) {
+        if ($new) @unlink($new);
+        error_log('FocusGuard relay: the note for Apple was not kept, and Apple refuses too many new ones');
+    }
     return $note;
 }
 
@@ -178,11 +181,13 @@ function pushApple(array $config, string $endpoint, string $sealed, int $keep): 
     $payload = ['aps' => ['alert' => ['title' => 'FocusCollie', 'body' => 'Open the app to see what’s new.'], 'sound' => 'default', 'mutable-content' => 1], 'sealed' => b64u($sealed)];
     $json = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     if (strlen($json) > APPLE_MOST) { unset($payload['sealed']); $json = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE); }
+    try { $note = appleNote($config); }
+    catch (RuntimeException $e) { error_log('FocusGuard relay: apple_key can\'t be used'); throw new Refusal('apple not set up', 503); } // Other phones' alerts still go.
     $curl = curl_init($endpoint);
     curl_setopt_array($curl, [
         CURLOPT_POST => true, CURLOPT_POSTFIELDS => $json, CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_TIMEOUT => 15,
         CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_2TLS, // Apple takes nothing older.
-        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: bearer ' . appleNote($config), 'apns-topic: ' . APPLE_APP, 'apns-push-type: alert', 'apns-priority: 10', 'apns-expiration: ' . (time() + $keep)],
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: bearer ' . $note, 'apns-topic: ' . APPLE_APP, 'apns-push-type: alert', 'apns-priority: 10', 'apns-expiration: ' . (time() + $keep)],
     ]);
     $reply = curl_exec($curl);
     $status = (int)curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
