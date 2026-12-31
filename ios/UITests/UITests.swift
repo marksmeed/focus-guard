@@ -117,10 +117,6 @@ final class UITests: XCTestCase {
         sees("Connected to Sam", within: 30)
         picture("10-connected")
         press("Not now")
-        if !words("online").waitForExistence(timeout: 8) {
-            print("Error to look into: the first press of Not now did nothing. \(app.webViews.firstMatch.debugDescription.prefix(1500))")
-            press("Not now")
-        }
         sees("online")
         press("Homework mode")
         sees("Homework mode until", within: 30)

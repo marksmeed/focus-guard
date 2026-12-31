@@ -38,7 +38,7 @@ await page.addInitScript(() => {
     pcs: () => window.pc ? [structuredClone(pc)] : [], alerts: () => [], get: ({ id }) => kept[id], put: ({ item }) => { kept[item.id] = item; localStorage.kept = JSON.stringify(kept); },
     delete: ({ id }) => { delete kept[id]; localStorage.kept = JSON.stringify(kept); },
     face: () => ({ ...face }), faceOn: () => face.on = true, faceOff: () => { face.on = false; }, faceCheck: () => false, scan: () => window.scanned,
-    poll: () => ({ changed: { rules: {} }, v: { rules: 7 }, clock: 0, seenAt: 0, lineWorks: false }), keep: ({ queued }) => { pc.queued = queued ?? undefined; },
+    poll: () => ({ changed: window.polled ? {} : { rules: {} }, v: { rules: 7 }, clock: 0, seenAt: 0, lineWorks: false }), keep: ({ queued }) => { pc.queued = queued ?? undefined; },
     askAlerts: () => 'granted', alertAddress: ({ make }) => make ? { endpoint: 'https://api.push.apple.com/3/device/ab', p256dh: 'BAAA', auth: 'AAAA' } : null,
   };
   window.webkit = { messageHandlers: { native: { postMessage: async ({ op, ...args }) => { asked.push(op); return { ok: does[op]?.(args) }; } } } };
@@ -123,17 +123,22 @@ await page.evaluate(go => nativeGo(go), code);
 await has('A code opened by the camera app asks for a name', 'Name this phone and choose a PIN');
 
 const news = await page.evaluate(async () => {
-  window.pc = { id: 'x'.repeat(22), phone: 'p', data: {}, v: {} };
+  const same = {}; // As from Swift, where every empty dictionary is the same one.
+  window.pc = { id: 'x'.repeat(22), phone: 'p', data: same, v: same };
   const link = await import('./link.js');
   const [pc] = await link.loadPcs();
   const changed = await link.poll(pc);
+  window.polled = true;
+  await link.poll(pc);
+  const kept = typeof pc.data.rules === 'object';
   pc.queued = { v: pc.v.rules, until: 5, parts: { notice: 5 } };
   await link.savePc(pc);
   const waiting = (await link.loadPcs())[0].queued;
   delete pc.queued;
   await link.savePc(pc);
-  return { changed, v: pc.v, waiting, after: (await link.loadPcs())[0].queued };
+  return { changed, kept, v: pc.v, waiting, after: (await link.loadPcs())[0].queued };
 });
+check('What a PC sent isn’t mixed up with its version', news.kept, news);
 check('Rules waiting for a PC that is off are kept, then forgotten', news.changed.join() === 'rules' && news.v.rules === 7 && news.waiting?.v === 7 && news.waiting.parts.notice === 5 && !news.after, news);
 
 await browser.close();

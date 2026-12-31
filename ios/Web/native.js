@@ -4,7 +4,8 @@ import { RelayError } from './web-link.js';
 export async function native(op, args = {}) {
   const { ok, error } = await webkit.messageHandlers.native.postMessage({ op, ...args });
   if (error) throw new RelayError(error);
-  return ok;
+  // A copy, because two things that are the same object in Swift, such as two empty dictionaries, are one object here as well.
+  return ok === undefined ? ok : JSON.parse(JSON.stringify(ok));
 }
 
 /** iOS moves the whole page up to show a box above the keyboard, and what is fixed at the top moves with it. */
