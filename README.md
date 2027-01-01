@@ -1,12 +1,14 @@
-# FocusGuard
+# FocusCollie
 
-FocusGuard limits which apps and websites can be used on a Windows 10 or 11 PC, and when. A parent controls it
+FocusCollie limits which apps and websites can be used on a Windows 10 or 11 PC, and when. A parent controls it
 with a PIN at the PC, or from a phone web app (iPhone or Android). It's free, and your family's data stays on your PC.
 
-FocusGuard is written and maintained by Mark Smeed, a parent in the UK.
+FocusCollie is written and maintained by Mark Smeed, a parent in the UK.
 
-**To install it, download it from [focusguard.uk](https://focusguard.uk/download.html).** The rest of this page is for
+**To install it, download it from [focuscollie.uk](https://focuscollie.uk/download.html).** The rest of this page is for
 people who want to know how it works or build it themselves.
+
+The program files, folders, services and code use the name FocusGuard, so that is what you will see in the paths below.
 
 Every app and website is in one of three groups:
 
@@ -23,9 +25,9 @@ Apps and sites that aren't on any list are **blocked by default**. The Parent pa
 blocked or timed follow their rules, and apps on no list stay open. The **Apps** page, under **Unsorted**, says what each program
 does (the `guide` part of `known-programs.json`) and suggests what to do with it; nothing changes until the parent
 accepts. Blocking of unsorted apps never starts by itself. Once every unknown program has an answer, or after the 7 days,
-FocusGuard tells the parent on the PC and on their phone that it is **ready to start blocking**, and reminds them every 3
+FocusCollie tells the parent on the PC and on their phone that it is **ready to start blocking**, and reminds them every 3
 days. They can also let the days run. Programs nobody could say anything about stay open until a parent decides. A parent can skip learning in Setup, or end it at any time with the PIN. Either way the running
-programs are checked first, and ones FocusGuard doesn't know stay open until they are sorted.
+programs are checked first, and ones FocusCollie doesn't know stay open until they are sorted.
 
 **Unknown programs.** If the parent says yes in Setup, the PC sends the names of programs it doesn't know to
 `server/api/programs.php` within minutes: name, maker, version, kind of folder, file fingerprint, product name, original file name, folder names and what opens it, one program at a
@@ -49,7 +51,7 @@ Parent overrides, all with an end time:
 
 ## Status
 
-FocusGuard is new and being tested by families. Releases come from the `stage-1-pc-blocker` branch, and `main` holds
+FocusCollie is new and being tested by families. Releases come from the `stage-1-pc-blocker` branch, and `main` holds
 the latest release.
 
 ## How it works
@@ -65,10 +67,10 @@ the latest release.
 - `FocusGuard.Tray.exe` shows the current mode, pops up a message when something is closed, lets the child
   **Ask for more time**, and opens the **Parent** panel. Every parent action is checked against the PIN
   inside the service, with a 5 minute lockout after 5 wrong PINs.
-- Windows itself (anything under `C:\Windows`), Microsoft Defender and FocusGuard are never closed.
+- Windows itself (anything under `C:\Windows`), Microsoft Defender and FocusCollie are never closed.
 - Apps that aren't always allowed are stopped from starting with the PC, using the same switches as Task Manager's Startup
   page (`StartupApproved`, and the Store's own for Store apps). How each one was is noted and put back when the app is
-  allowed, the setting is turned off, or FocusGuard is removed. Scheduled tasks aren't covered: those apps still open and
+  allowed, the setting is turned off, or FocusCollie is removed. Scheduled tasks aren't covered: those apps still open and
   are closed. Entries shared by every account are turned back on while only a parent is using the PC.
 
 ## Website rules
@@ -77,14 +79,14 @@ Website rules are off until a parent turns them on from the **Websites** page. W
 
 - The service writes `URLBlocklist` and `URLAllowlist` policies for Chrome, Edge and Brave under
   `HKLM\SOFTWARE\Policies` and checks them every second. The browser refuses blocked pages itself, so a VPN or
-  another DNS server makes no difference. FocusGuard owns those two lists: anything already in them is replaced.
+  another DNS server makes no difference. FocusCollie owns those two lists: anything already in them is replaced.
 - Sites on no list are blocked, or allowed if the parent chooses (`siteDefaultGroup`, separate from apps). Well-known
   proxy sites stay blocked either way. The most specific name wins, so `sites.google.com` can be blocked while
   `google.com` is allowed.
 - Policies don't touch pages that are already open. The tray reads the address bar through Windows' accessibility
   features, shows the usual countdown, then reloads the tab so the browser blocks it. If a page resists, it closes the
   tab, then the window, then the browser. The service restarts the tray if it is closed.
-- Firefox only reads its own block list when it starts, so it can't follow set times. Instead FocusGuard puts its own
+- Firefox only reads its own block list when it starts, so it can't follow set times. Instead FocusCollie puts its own
   extension into it (`extension/firefox`, installed and locked by Firefox's policies), which asks about every page before it
   opens and says which are open. The questions go to `FocusGuard.Service.exe`, started by Firefox, and from there to the
   service (`FirefoxLink`). Without an answer nothing opens, and a Firefox in which the extension isn't working is closed after
@@ -117,17 +119,17 @@ Website rules are off until a parent turns them on from the **Websites** page. W
   (CC BY-SA 4.0). There are far too many sites for the browsers' own lists, so when sites on no list are allowed the
   browsers get a proxy script (`ProxySettings`) that sends likely matches to a checker inside the service. It passes
   allowed sites straight through, still encrypted, and refuses the rest. The names of sites opened only go to a parent's connected phone, encrypted.
-  A proxy the PC already uses is skipped while the script is on. The browsers wait for FocusGuard rather than go without
+  A proxy the PC already uses is skipped while the script is on. The browsers wait for FocusCollie rather than go without
   the check, so if it is broken, run Setup again or uninstall it to get them working.
 
 Known limits: browsers built into other apps (such as Steam's), and what an allowed page shows inside itself without
-opening a new page. An administrator who removes FocusGuard's services by force also stops the website rules.
+opening a new page. An administrator who removes FocusCollie's services by force also stops the website rules.
 
 ## Account hours
 
 A parent can set when the child's account can be used, on the Parent panel's **Account hours** page. It is off until then, and works only while blocking is on.
 
-- Outside those times, the session of every account FocusGuard limits is disconnected, which shows Windows' sign-in screen. Nobody is
+- Outside those times, the session of every account FocusCollie limits is disconnected, which shows Windows' sign-in screen. Nobody is
   signed out, so open programs and unsaved work stay as they were. Parents' own accounts aren't affected and can sign in as usual.
 - The child is warned 10 minutes and 1 minute before, and can ask for more time. As with apps, the time left also shows in a bar
   in the bottom right corner, over a full-screen game. A game that has the screen to itself can hide it, so then it is spoken too. If the time ends without notice (a parent ends free
@@ -167,7 +169,7 @@ apply, Account hours included, and homework mode doesn't start by itself. Blocke
 
 ## Install from a build
 
-Most people should use **FocusGuard-Setup.exe** from [focusguard.uk](https://focusguard.uk/download.html). To try a
+Most people should use **FocusGuard-Setup.exe** from [focuscollie.uk](https://focuscollie.uk/download.html). To try a
 build instead:
 
 1. Download the `FocusGuard` artifact from the latest successful **Build** run in the Actions tab and unzip it.
@@ -185,18 +187,18 @@ your settings and apps list. To remove it, double-click **Uninstall.cmd** and en
 
 ### If it is removed without the PIN
 
-A scheduled task, **FocusGuard Startup Check**, runs when Windows starts and every five minutes. If FocusGuard's services or
+A scheduled task, **FocusGuard Startup Check**, runs when Windows starts and every five minutes. If FocusCollie's services or
 program files were removed or turned off without the parent PIN, it puts them back with the same settings and tells the
 parent. It runs from a second copy of the program in `C:\Program Files\FocusGuard Recovery` (about 170 MB), which the service
 keeps up to date and locked.
 
-Removing FocusGuard with the PIN removes the task and that folder too. If an older uninstaller leaves them behind, the
+Removing FocusCollie with the PIN removes the task and that folder too. If an older uninstaller leaves them behind, the
 startup check sees that the PIN was used and removes itself within a few minutes; the last few files go at the next restart.
 
 ## Settings
 
 Settings live in `C:\ProgramData\FocusGuard\config.json`. Change them in the Parent panel or the phone
-app: the FocusGuard service is the only thing allowed to read or change the files in this folder, and it undoes changes
+app: the FocusCollie service is the only thing allowed to read or change the files in this folder, and it undoes changes
 made to the settings from outside, noting them on the Activity page. It keeps two more copies in the registry, with the
 connected phones, so deleting the files loses neither the settings nor the PIN. For reference, a rule looks like this:
 
@@ -238,7 +240,7 @@ the alert when a PC goes quiet. `server/relay-test.php` checks the relay against
 
 ## Counting users and downloads
 
-`server/stats.php` is a private page for whoever runs the server. It shows roughly how many homes use FocusGuard, how often Setup
+`server/stats.php` is a private page for whoever runs the server. It shows roughly how many homes use FocusCollie, how often Setup
 is downloaded and how many PCs have a phone connected. It counts from the hosting's own access logs and saves only a total for each
 day. The top of the file says how to put it on a server, and `php server/stats-test.php` checks it.
 
@@ -249,7 +251,7 @@ Windows (`win-x64`). GitHub Actions builds, tests and packages everything on eac
 
 ## Automatic updates
 
-From version 0.2.0 the FocusGuard service checks `https://focusguard.uk/updates/latest.json` about 3 minutes
+From version 0.2.0 the FocusCollie service checks `https://focusguard.uk/updates/latest.json` about 3 minutes
 after it starts and then every 6 hours (or straight away with **Check for updates** in the Parent panel; **Check lists now** there looks for newer lists only).
 If a newer version is listed it downloads the zip, checks it, and installs it, keeping all settings:
 
@@ -283,7 +285,7 @@ It is signed and checked in the same way, and says `"channel": "beta"`. Each fee
 1. Bump `<Version>` in `Directory.Build.props`.
 2. `tools/make-release.sh <signing-key.pem> "What changed"` builds `out/release/` with the zip, `latest.json` and `latest.json.sig`.
    To sign it for Windows as well, use its `--step` option and run `tools/sign-windows.ps1` on the PC with the certificate
-   between the steps. The top of `make-release.sh` says how. FocusGuard's own signature on Setup is always made first.
+   between the steps. The top of `make-release.sh` says how. FocusCollie's own signature on Setup is always made first.
 3. Upload those three files to `public_html/updates/` on the focusguard.uk hosting.
 
 The private signing key is not in this repository. Anyone holding it can push software to the PCs, so keep it private.
@@ -298,4 +300,4 @@ The private signing key is not in this repository. Anyone holding it can push so
 - **Settings kept from before:** the old PIN, then reinstalls with those settings.
 - **Already installed:** update in place (PIN), or remove it, with the choice to keep settings.
 
-It also adds FocusGuard to Settings > Apps, so it can be removed from there. `Install.cmd` still works as a fallback.
+It also adds FocusCollie to Settings > Apps, so it can be removed from there. `Install.cmd` still works as a fallback.
