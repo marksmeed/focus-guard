@@ -8,7 +8,7 @@ same PCs in the same way (`docs/phone-link.md`). It doesn't limit the iPhone it 
 | Part | What it does |
 | --- | --- |
 | `phone/` | The screens, shared with the website. `window.device.app` in `app.js` marks what only the iPhone app does |
-| `ios/Web/` | Takes the place of `link.js`, `lock.js` and `manifest.js`, and asks the app instead. Also the made-up PC |
+| `ios/Web/` | Takes the place of `link.js`, `lock.js` and `manifest.js`, and asks the app instead. Also the made-up PC, and the slides for the first opening (`slides.js`, the same in the Android app) |
 | `ios/build-web.mjs` | Puts both together into the page inside the app, each time it is built |
 | `ios/App/` | The app: the page, the link to the PC, alerts, Face ID and the scanner |
 | `ios/AlertService/` | Opens a sealed alert when it arrives, even when the app is closed |

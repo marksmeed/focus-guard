@@ -14,6 +14,9 @@ final class UITests: XCTestCase {
         app.terminate()
         app.launchArguments = []
         app.launch()
+        let from = Date()
+        sees("FocusCollie is locked", within: 60) // A slow Mac can show an empty page for longer than 15 seconds first.
+        print("   label: the page was there \(Int(Date().timeIntervalSince(from))) s after opening again")
     }
 
     private func setting(_ name: String) -> String? { ProcessInfo.processInfo.environment[name].flatMap { $0.isEmpty ? nil : $0 } }
@@ -73,7 +76,12 @@ final class UITests: XCTestCase {
     /// Without a PC: every page, with the made-up one.
     func test1LookRound() {
         app.launch()
-        sees("Connect to your child", within: 120) // The first opening on a slow Mac can take this long.
+        sees("Hello, and welcome", within: 120) // The first opening on a slow Mac can take this long.
+        picture("0-slide")
+        press("Next")
+        sees("Your phone and their PC")
+        press("Skip")
+        sees("Connect to your child")
         picture("1-welcome")
         press("Look round")
         type("1234", into: "Phone PIN (4")
@@ -116,6 +124,7 @@ final class UITests: XCTestCase {
         guard let relay = setting("RELAY"), let code = setting("CODE") else { throw XCTSkip("No PC to connect to") }
         app.launchEnvironment = ["RELAY": relay, "SCAN_RESULT": code]
         app.launch()
+        if app.webViews.buttons["Skip"].waitForExistence(timeout: 90) { press("Skip") }
         press("Scan the code")
         sees("Name this phone")
         type("2468", into: "Phone PIN (4")

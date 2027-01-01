@@ -12,6 +12,7 @@
       faceNote: 'Only a face or fingerprint set up on this iPhone opens it, not the passcode. If your child’s is set up on it too, use the PIN instead.',
       scan: () => ask('scan'),
       madeUp: async () => (await import('./made-up.js')).startMadeUp(),
+      slides: async tools => (await import('./slides.js')).showSlides(tools),
     },
   };
 

@@ -1327,6 +1327,7 @@ function settings() {
         badge();
         show(pc ? 'home' : 'welcome');
       }) }, `Disconnect from ${pcName()}`)),
+    app && howItWorks(() => show('settings')),
     h('p', { class: 'quiet small-print' }, `FocusCollie ${s.version} on ${s.pc}. Messages between this phone and the PC are encrypted, so focusguard.uk can’t read them.`),
     privacy(),
   ];
@@ -1859,10 +1860,14 @@ function welcome() {
   page(title('Connect to your child’s PC'),
     steps('On the PC, right-click the FocusCollie shield by the clock and choose Parent.', 'Open Phones and press Connect a phone.', 'Scan the code it shows with this phone.'),
     h('button', { class: 'primary', onclick: () => scan() }, icon('camera'), 'Scan the code'),
-    app && [h('button', { class: 'secondary', onclick: busy(lookRound) }, 'Look round with a made-up PC'),
+    app && [h('button', { class: 'secondary', onclick: busy(lookRound) }, 'Look round with a made-up PC'), howItWorks(welcome),
       h('p', { class: 'quiet' }, 'FocusCollie needs its free program on your child’s Windows PC. You can get it from ', h('a', { href: 'https://focuscollie.uk/', target: '_blank', rel: 'noopener' }, 'focuscollie.uk'), '.'), privacy()],
     installPrompt && h('button', { class: 'secondary', onclick: async () => { installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; welcome(); } }, 'Add to Home screen'));
 }
+
+/** What FocusCollie is, for someone who found the app in a store. Only the apps have the slides. */
+const slides = done => app.slides({ page, title, h, icon, done: () => { localStorage.slidesSeen = 'yes'; done(); }, connects: done === welcome });
+const howItWorks = done => h('button', { class: 'secondary', 'data-key': 'how', onclick: busy(() => slides(done)) }, 'How FocusCollie works');
 
 const privacy = () => app && h('p', { class: 'small-print' }, h('a', { href: 'https://focuscollie.uk/privacy.html', target: '_blank', rel: 'noopener' }, 'How FocusCollie treats your privacy'));
 
@@ -2115,6 +2120,7 @@ async function begin() {
   if (pcs.length) pick(pcs.find(p => p.id === localStorage.pc) ?? pcs[0]);
   if (code && !usedUp(code)) arrive(code);
   else if (pc) go(code ? '' : location.hash);
+  else if (app && !localStorage.slidesSeen) await slides(welcome);
   else welcome();
   window.opening?.done();
   badge(); // An alert that isn't a request leaves a 1 on the icon.
