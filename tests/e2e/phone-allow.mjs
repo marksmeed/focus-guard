@@ -124,7 +124,7 @@ check('Only what was closed can be tapped', await page.locator('.closed').count(
 let n = await count();
 await row('Steam').click();
 await picture('allow-app');
-await box.locator('.chip', { hasText: '1h' }).click();
+await box.locator('.chip', { hasText: '1 hour' }).click();
 check('The button says for how long', await box.locator('.primary').innerText() === 'Allow for 1h', await words());
 await press();
 let s = await told(n);
@@ -193,7 +193,7 @@ n = await count();
 await press();
 check('Nothing is allowed without a tick', await count() === n && await box.count() === 1);
 await box.locator('label', { hasText: 'Steam' }).click();
-await box.locator('.chip', { hasText: '2h' }).click();
+await box.locator('.chip', { hasText: '2 hours' }).click();
 await picture('allow-several');
 check('The ticks stay when the time changes', await box.locator('.ticks input:checked').count() === 1);
 await press();

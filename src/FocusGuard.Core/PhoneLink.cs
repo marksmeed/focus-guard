@@ -21,7 +21,7 @@ public interface IPhoneHost
     Weeks? Weeks(DateTimeOffset now) => null;
     /// <summary>Runs a parent command that came from a paired phone, so it needs no PIN.</summary>
     IpcResponse Execute(IpcRequest request, PhoneSummary phone);
-    /// <summary>Puts rules from another PC, which the parent has just been shown, in place of this one's. Throws an <see cref="ArgumentException"/> with what to tell them if it can't.</summary>
+    /// <summary>Puts rules from a phone, which the parent has just chosen there or seen on another PC, in place of this one's. Throws an <see cref="ArgumentException"/> with what to tell them if it can't.</summary>
     /// <param name="confirmed">The parent has been asked about what <see cref="LockedByHours"/> says.</param>
     void UseRules(IReadOnlyDictionary<string, JsonElement> parts, IReadOnlyDictionary<string, string> saw, bool confirmed, PhoneSummary phone) => throw new NotSupportedException();
     /// <summary>Every account on this PC, if turning account hours on would lock all of them, the parent's too. Otherwise null.</summary>
@@ -111,8 +111,6 @@ public sealed class PhoneLink
         public bool ReportShown = true;
         /// <summary>The picture of a website this phone asked for last, by the id of the command that asked.</summary>
         public PhonePreview? Preview;
-        /// <summary>Rules may be at the relay, also from before a restart.</summary>
-        public bool RulesShown = true;
         public bool PreviewShown = true;
     }
 
@@ -413,7 +411,7 @@ public sealed class PhoneLink
 
     private PhoneResult TakeRules(PairedPhone phone, PhoneCommand c)
     {
-        if (Sharing is null || Sharing.Set != c.Set) return new PhoneResult(c.Id, false, "This PC no longer has the same rules as the others.");
+        if (Sharing?.Set != c.Set) return new PhoneResult(c.Id, false, c.Set is null ? "This PC now has the same rules as others. Look at them again first." : "This PC no longer has the same rules as the others.");
         if (c.NewRules is null || c.Saw is null) return new PhoneResult(c.Id, false, "The rules didn't arrive in one piece. Try again.");
         try
         {
@@ -424,7 +422,7 @@ public sealed class PhoneLink
         }
         catch (ArgumentException ex)
         {
-            _host.Log("Rules from another PC couldn't be used", ex);
+            _host.Log("Rules from a phone couldn't be used", ex);
             return new PhoneResult(c.Id, false, ex.Message);
         }
     }
@@ -509,7 +507,7 @@ public sealed class PhoneLink
             if (command.N <= phone.LastNumber) return; // Already run: a repeat.
             // Only rules from another PC can wait for this one to be turned on: free time for one evening mustn't start on another.
             // Until when is inside the seal, so only the phone can say.
-            var waited = command.Until is { } until && command.Do == UseRules && relayTime >= command.N && relayTime < until && until - command.N <= LongestWait.TotalMilliseconds;
+            var waited = command.Until is { } until && command.Do == UseRules && command.Set is not null && relayTime >= command.N && relayTime < until && until - command.N <= LongestWait.TotalMilliseconds;
             if (Math.Abs(relayTime - command.N) > MaxAge.TotalMilliseconds && !waited)
             {
                 // The number isn't saved, so a phone whose clock was wrong works again once it is put right.
@@ -595,6 +593,16 @@ public sealed class PhoneLink
                 if (app is null) return new PhoneResult(c.Id, false, "That app isn't on the PC's list any more.");
                 return Run(phone, c, new IpcRequest { Command = c.Do, ExePath = app.Path, Group = c.Group, GroupId = c.GroupId });
 
+            case IpcCommands.SetHomeworkItem:
+                string? program = null;
+                if (c.App is not null && (program = _host.Status(_host.Now).SeenApps.FirstOrDefault(a => PhoneSnapshots.AppId(a.Path) == c.App)?.Path) is null)
+                    return new PhoneResult(c.Id, false, "That app isn't on the PC's list any more.");
+                return Run(phone, c, new IpcRequest { Command = c.Do, ExePath = program, Site = program is null ? c.Site : null, Enabled = c.On });
+
+            case IpcCommands.SetSiteLimit:
+            case IpcCommands.RemoveSiteLimit:
+                return Run(phone, c, new IpcRequest { Command = c.Do, SiteLimit = new SiteLimit { Site = c.Site ?? "", DailyLimitMinutes = c.Minutes, WeekendLimitMinutes = c.WeekendMinutes } });
+
             case IpcCommands.SetWord:
                 return Run(phone, c, new IpcRequest { Command = c.Do }); // Only ever to remove it.
 
@@ -608,6 +616,7 @@ public sealed class PhoneLink
             case IpcCommands.SetEnabled:
             case IpcCommands.EndLearning:
             case IpcCommands.SetDefaultGroup:
+            case IpcCommands.SetAutoSort:
             case IpcCommands.SetPin:
             case IpcCommands.SetWebsites:
             case IpcCommands.SetOtherBrowsers:
@@ -752,21 +761,12 @@ public sealed class PhoneLink
                 if (preview is not null) _host.Log("The relay doesn't take pictures yet", ex);
             }
         }
-        // Also when nobody has the app open: this PC may be off by the time the parent compares it with the others.
+        // Shared ones also when nobody has the app open: this PC may be off by the time the parent compares it with the others.
         var sharing = Sharing;
-        if (sharing is not null || view.RulesShown)
+        if (sharing is not null || watching)
         {
-            if (sharing is not null) view.RulesShown = true;
-            try
-            {
-                await SendAsync("rules", sharing is null ? new { } : PhoneSnapshots.Rules(sharing, _host.Config, _host.LockedByHours));
-                view.RulesShown = sharing is not null;
-            }
-            catch (RelayException ex) when (ex.Code == "bad slot")
-            {
-                view.RulesShown = false;
-                if (sharing is not null) _host.Log("The relay doesn't take rules yet", ex);
-            }
+            try { await SendAsync("rules", PhoneSnapshots.Rules(sharing, _host.Config, _host.LockedByHours)); }
+            catch (RelayException ex) when (ex.Code == "bad slot") { _host.Log("The relay doesn't take rules yet", ex); }
             catch (RelayException ex) when (ex.Code == "bad body") { _host.Log("The relay didn't take the rules", ex); } // The rest still goes.
         }
         if (!watching) return;

@@ -18,7 +18,7 @@
   const name = look?.name ?? 'FocusCollie';
   link('apple-touch-icon', iconFile(look?.colour ?? 'teal'));
   link('manifest', iPhone && !installed && (code || look) ? 'data:application/manifest+json,' + encodeURIComponent(JSON.stringify({
-    name, short_name: name, id: app, scope: app, start_url: app + code, display: 'standalone', background_color: '#FBFCFC', theme_color: '#FBFCFC',
+    name, short_name: name, id: app, scope: app, start_url: app + code, display: 'standalone', background_color: '#F1F7F5', theme_color: '#F1F7F5',
   })) : 'manifest.webmanifest');
   document.title = document.querySelector('meta[name="apple-mobile-web-app-title"]').content = name;
 })();

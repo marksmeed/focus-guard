@@ -143,6 +143,7 @@ await picture('share-5-up-to-date');
 await page.click('[data-key=tab-home]');
 check('No differences are left', await page.locator('[data-key=rules-differ]').count() === 0);
 await page.click('[data-key=homework]');
+await box.locator('[data-key=go]').click();
 await page.waitForFunction(() => sent.length === 6);
 list = (await sent()).slice(4);
 check('Homework mode starts on both', list.every(c => c.do === 'startOverride' && c.kind === 'HomeworkMode') && new Set(list.map(c => c.pc)).size === 2, list);
@@ -150,6 +151,7 @@ await page.locator('#toast', { hasText: 'too.' }).waitFor();
 await page.evaluate(() => off.add('l'));
 await page.evaluate(() => { live.l.seenAt = 1; });
 await page.click('[data-key=homework]');
+await box.locator('[data-key=go]').click();
 await page.locator('#toast', { hasText: 'Not on Sam’s PC (LAPTOP)' }).waitFor({ timeout: 15000 });
 check('and isn’t kept for one that is off', (await sent()).length === 7, await sent());
 

@@ -69,9 +69,9 @@ async function open(clock, now, pcs = 1, ahead = 0) {
   await page.waitForSelector('nav button');
   const box = page.locator('dialog[open].sheet'), text = async l => (await l.innerText()).replace(/\s+/g, ' ');
   return {
-    page, box, status: () => text(page.locator('.status')), words: () => text(box), give: () => box.locator('[data-key=give]'),
+    page, box, status: async () => `${await text(page.locator('.hero'))} ${await page.locator('.status').count() ? await text(page.locator('.status')) : ''}`.trim(), words: () => text(box), give: () => box.locator('[data-key=give]'),
     press: key => page.click(`[data-key="${key}"]`), sent: () => page.evaluate(() => sent),
-    status_says: words => page.locator('.status', { hasText: words }).waitFor().then(() => true, () => false),
+    status_says: words => page.locator('.hero, .status', { hasText: words }).first().waitFor().then(() => true, () => false),
     picture: async name => { if (pictures) { await page.waitForTimeout(500); await page.screenshot({ path: join(pictures, `${name}.png`) }); } },
   };
 }
@@ -156,6 +156,8 @@ await p.page.context().close();
 
 // From the list of everything that can be unlocked.
 p = await open('15:36:00', { unlocks: [{ rule: 'mine', name: 'Minecraft', until: until('16:00:00') }] });
+await p.press('more-time');
+check('Give more time starts with what is allowed already', /For what\? M Minecraft Allowed until 16:00 More time/.test(await p.words()), await p.words());
 await p.press('unlock');
 check('The list says what is allowed already', /Minecraft Allowed until 16:00 More time/.test(await p.words()), await p.words());
 await p.picture('more-list');
