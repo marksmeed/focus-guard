@@ -171,6 +171,7 @@ internal static class Program
         AppsView("All");
         Page("apps-games");
         picker.Selected = null;
+        CheckGroupCounts();
         typeof(AppsPage).GetField("_showNeeded", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(apps, true);
         AppsView("All");
         Page("apps-needed");
@@ -995,6 +996,31 @@ internal static class Program
                 if (w == first) return true;
                 else if (w == second) return false;
             return false;
+        }
+
+        // The list of groups on Apps and on Websites: choosing one group leaves the numbers beside the others as they were.
+        void CheckGroupCounts()
+        {
+            const BindingFlags inside = BindingFlags.Instance | BindingFlags.NonPublic;
+            var websites = (WebsitesPage)typeof(ParentForm).GetField("_websites", inside)!.GetValue(form)!;
+            SiteSummary Site(string name, string group) => new() { Site = name + ".com", Name = name, Domains = new() { name + ".com" }, RuleId = name, Group = Group.Scheduled, GroupId = group };
+            form.ShowStatus(learning with { Sites = new() { Site("game-one", "games"), Site("game-two", "games"), Site("chat", "social") } });
+            foreach (var page in new Control[] { apps, websites })
+            {
+                var groups = (GroupPicker)page.GetType().GetField("_groups", inside)!.GetValue(page)!;
+                string Counts(string? selected)
+                {
+                    groups.Selected = selected;
+                    page.GetType().GetMethod("Fill", inside)!.Invoke(page, null);
+                    return string.Join(", ", all.Select(g => $"{g.Name} {groups.CountOf(g.Id)}"));
+                }
+                var (none, games) = (Counts(null), Counts("games"));
+                var ok = none == games && groups.CountOf("games") > 0 && groups.CountOf("social") > 0;
+                Console.WriteLine($"{(ok ? "PASS" : "FAULT")} group counts on {page.GetType().Name}: {none}; with Games chosen: {games}");
+                if (!ok) faults++;
+                Counts(null);
+            }
+            form.ShowStatus(learning);
         }
 
         // Copying another group's times: shown but not saved, with the open group's own name, and a refresh keeps it.
