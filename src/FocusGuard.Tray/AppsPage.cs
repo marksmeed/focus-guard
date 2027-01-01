@@ -697,7 +697,7 @@ internal sealed class GroupPicker : Control
     private const string All = "All groups";
     private List<AppGroup> _groups = new();
     private int _all;
-    private Func<string, int> _count = _ => 0;
+    private Dictionary<string, int> _counts = new();
     private string? _selected;
 
     public GroupPicker()
@@ -716,12 +716,14 @@ internal sealed class GroupPicker : Control
     /// <summary>The group's id, or null for all of them.</summary>
     public string? Selected { get => _selected; set { _selected = value; Text = SelectedName ?? All; Invalidate(); } }
     public string? SelectedName => _groups.FirstOrDefault(g => g.Id == _selected)?.Name;
+    /// <summary>The number shown beside the group with this id.</summary>
+    public int CountOf(string id) => _counts.GetValueOrDefault(id);
 
     /// <param name="all">How many apps there are in all.</param>
-    /// <param name="count">How many belong in the group with this id.</param>
+    /// <param name="count">How many belong in the group with this id. Counted now, because the page then narrows its list to the chosen group.</param>
     public void SetGroups(List<AppGroup> groups, int all, Func<string, int> count)
     {
-        (_groups, _all, _count) = (groups, all, count);
+        (_groups, _all, _counts) = (groups, all, groups.Select(g => g.Id).Distinct().ToDictionary(id => id, count));
         Selected = SelectedName is null ? null : _selected; // Its group may have been deleted, or renamed.
     }
 
@@ -749,7 +751,7 @@ internal sealed class GroupPicker : Control
             Font = id == _selected ? Theme.BodyBold : Theme.Body, ShortcutKeyDisplayString = count.ToString(),
         });
         Add(All, null, _all);
-        foreach (var g in _groups) Add(g.Name, g.Id, _count(g.Id));
+        foreach (var g in _groups) Add(g.Name, g.Id, CountOf(g.Id));
         menu.MinimumSize = new Size(Width, 0);
         menu.Closed += (_, _) => BeginInvoke(menu.Dispose);
         menu.Show(this, new Point(Width, Height + Px(2)), ToolStripDropDownDirection.BelowLeft);
