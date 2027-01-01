@@ -136,6 +136,10 @@ function say(message, bad = false, keep = bad ? 7000 : 3500) {
 // ---------- Commands ----------
 
 /** The same, and for what PCs with the same rules have in common, tells those as well. */
+/** Whether this PC allows it until then or later already. */
+const allowsUntil = ({ data: { now } }, { kind, rule, ends }) => kind === 'FreeTime' ? now?.mode === 'FreeTime' && Date.parse(now.until) >= ends
+  : !!now?.unlocks?.some(u => u.rule === rule && Date.parse(u.until) >= ends);
+
 async function tell(command, done, target = pc, toast = say) {
   const others = sharers(target);
   const same = others.length ? forAll(command, target) : null;
@@ -144,6 +148,7 @@ async function tell(command, done, target = pc, toast = say) {
   const [on, off] = [[], []];
   await Promise.all(others.map(async p => {
     if (!online(p)) await check(p);
+    if (same.ends && online(p) && allowsUntil(p, same)) return; // More time here mustn't make it shorter there.
     // One that is off doesn't get it later: free time for this evening isn't for another one.
     (online(p) && await tellOne(same, null, p, () => {}) ? on : off).push(pcName(p));
   }));
@@ -173,6 +178,10 @@ async function tellOne(command, done, target = pc, toast = say) {
   }
   if (!pcs.includes(target)) return null;
   const wasOnline = online(target);
+  if (command.ends) { // Each PC needs its own minutes to end at the same time.
+    const { ends, ...rest } = command;
+    command = { ...rest, minutes: minutesTo(ends, command.rule, target) };
+  }
   let id;
   try {
     id = await send(target, command);
@@ -218,6 +227,19 @@ const untilFor = (mins, asks) => lengthOf(mins) > 240 || Date.now() + (lengthOf(
 /** The requests waiting for these. */
 const asksFor = ids => (now()?.requests ?? []).filter(r => ids.includes(r.rule));
 const endTime = d => time(d) === '00:00' ? 'midnight' : time(d);
+/** The time on the PC, which is what its times go by: the phone's own clock can be wrong. */
+const pcTime = (target = pc) => Date.now() + (target?.clock ?? 0);
+const leftOf = d => `${short(Math.max(1, Math.round((new Date(d) - pcTime()) / 60_000)))} left`;
+/**
+ * The minutes to send so that the PC ends it in the same minute as this. A PC where the child asked for more of something still
+ * open adds them to the time that has left (ClosingNotice.ExtraFrom), so there it's only the minutes after that.
+ */
+function minutesTo(ends, rule, target) {
+  const at = pcTime(target), minute = d => Math.floor(d / 60_000), all = Math.max(1, minute(ends) - minute(at));
+  const asked = rule && target.data.now?.requests?.find(r => r.rule === rule)?.openUntil, open = asked ? Date.parse(asked) : 0;
+  const more = Math.max(1, minute(ends) - minute(open)); // Open until then anyway: as little as possible.
+  return open > at && more <= 240 && at + (more + 1) * 60_000 < new Date(at).setHours(24, 0, 0, 0) ? more : all;
+}
 // "Ends at 17:30.", "Ends at midnight." or "Ends tomorrow at 09:00."
 const endsAt = d => {
   const day = new Date(d), tomorrow = new Date();
@@ -298,7 +320,7 @@ async function check(target) {
   const preview = target.data.preview;
   if (preview?.id) { waiting.get(`preview ${preview.id}`)?.done(preview); waiting.delete(`preview ${preview.id}`); }
   if (changed.includes('rules') && target.queued && target.queued.v !== target.v.rules) { delete target.queued; await savePc(target); } // It was on, so it has had them.
-  if ((target === pc && changed.length) || (changed.includes('rules') && sharers().includes(target)) || before !== look()) refresh();
+  if ((target === pc && changed.length) || (changed.includes('rules') && sharers().includes(target)) || before !== look() || (screen === 'home' && leftShown !== leftNow())) refresh();
   if (changed.includes('now')) { badge(); keepAlerts(target); }
 }
 let hiddenAt = 0;
@@ -497,6 +519,43 @@ function checkedText({ suggestions = 0, unknown = 0, choose = 0 }) {
     unknown === 0 ? '' : unknown === 1 ? ' That one stays open until you decide.' : ` Those ${unknown} stay open until you decide.`}${mayClose(choose, suggestions + unknown > 0)}`;
 }
 
+/** What a parent can give more time: everything, or each app, website and the account. */
+const allowedNow = s => s.mode === 'FreeTime' ? [{ kind: 'FreeTime', name: 'Everything', until: s.until }] : s.mode === 'Normal' ? s.unlocks : [];
+/** The minutes left on Home, which go down without any news from the PC. */
+const leftNow = () => now()?.enabled ? allowedNow(now()).map(u => leftOf(u.until)).join() : '';
+let leftShown = '';
+const accountName = () => child() ? `${child()}’s account` : 'Your child’s account';
+
+/** More time for what is allowed already. It comes after the time that is left, and the button says when it then ends. */
+function moreTime(u) {
+  const target = pc, at = pcTime(), most = at + (now().maxMinutes ?? 720) * 60_000, midnight = new Date(at).setHours(24, 0, 0, 0), everything = u.kind === 'FreeTime';
+  const from = Math.max(at, Date.parse(u.until));
+  const choices = [[15, '+15m'], [30, '+30m'], [60, '+1h']].map(([m, label]) => [m, label, `${long(m)} more`, from + m * 60_000])
+    .concat(from < midnight ? [[ALL_DAY, 'Until midnight', 'Until midnight', midnight]] : []).filter(([, , , ends]) => ends <= most);
+  const name = u.rule === ACCOUNT ? accountName() : u.name;
+  const heading = u.rule === ACCOUNT ? `More time on ${child() ? name : 'your child’s account'}` : `More time for ${everything ? 'everything' : name}`;
+  const allowed = h('p', {}, `Allowed until ${endTime(u.until)} now, with ${leftOf(u.until)}.`);
+  if (!choices.length) return sheet(heading, [allowed, h('p', {}, 'That’s the most this PC can allow in one go. You can give more later.')]);
+  let [picked] = choices.find(([m]) => m === 30) ?? choices[0];
+  const body = h('div', { class: 'allow' });
+  const fill = () => {
+    const focused = document.activeElement?.dataset?.key, [, , , ends] = choices.find(([m]) => m === picked);
+    body.replaceChildren(allowed,
+      h('fieldset', { class: 'chips' }, h('legend', {}, 'How much more'), choices.map(([m, label, words]) =>
+        h('button', { class: m === picked ? 'chip on' : 'chip', 'aria-pressed': String(m === picked), 'aria-label': words, 'data-key': `more-${m}`, onclick: () => { picked = m; fill(); } }, label))),
+      h('button', { class: 'primary', 'data-key': 'give', onclick: busy(async () => {
+        closeSheet();
+        if (everything ? !await sure('Allow everything for longer?', `${EVERYTHING(target.data.now)} will work on ${both([target, ...sharers(target)].map(p => pcName(p)))} until ${endTime(ends)}.`, 'Allow everything', false)
+          : u.rule === UNLISTED && !await sure('Allow anything not on a list?', `Every unsorted app and website will work on ${pcName(target)} until ${endTime(ends)}.`, 'Allow', false)) return;
+        await tell({ do: 'startOverride', kind: everything ? 'FreeTime' : 'UnlockItem', rule: u.rule, ends }, everything ? `Everything is allowed until ${endTime(ends)}.` : `${name} allowed until ${endTime(ends)}.`, target);
+      }) }, `Allow until ${endTime(ends)}`));
+    if (focused) body.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus();
+  };
+  fill();
+  sheet(heading, body);
+}
+const EVERYTHING = s => s.seriousBlocked ? 'Every app, and every website except blocked groups such as gambling,' : 'Every app and website';
+
 /** Always says first what will happen. It only makes the rules stricter, so it needs no PIN. */
 function startBlocking() {
   const target = pc;
@@ -520,8 +579,8 @@ function statusOf(s) {
   if (pcLocked(s)) return ['amber', 'lock', s.pcHours.opens ? `Account locked until ${opensAt(s.pcHours.opens)}` : 'Account locked', 'Outside the hours you set.'];
   if (s.mode === 'FreeTime') return ['amber', 'unlock', 'Everything allowed', `${s.seriousBlocked ? 'Every app works, and every website except blocked groups such as gambling.' : 'Every app and website works.'} ${endsAt(s.until)}${new Date(s.homeworkTimes?.until ?? 0) > new Date(s.until) ? ` Then homework mode until ${endTime(s.homeworkTimes.until)}.` : ''}`];
   if (s.mode === 'HomeworkMode') return ['green', 'book', 'Homework mode', `${homeworkLine(s)}${s.learning ? ' Apps FocusCollie doesn’t know close too, but ones it knows the PC needs stay open.' : ''} ${endsAt(s.until)}`];
-  if (s.unlocks.length === 1) return ['amber', 'unlock', `${s.unlocks[0].name} allowed until ${endTime(s.unlocks[0].until)}`, 'Normal rules for everything else.'];
-  if (s.unlocks.length) return ['amber', 'unlock', `${s.unlocks.length} apps have extra time`, s.unlocks.map(u => `${u.name} until ${endTime(u.until)}`).join(', ')];
+  if (s.unlocks.length === 1) return ['amber', 'unlock', `${s.unlocks[0].rule === ACCOUNT ? accountName() : s.unlocks[0].name} allowed until ${endTime(s.unlocks[0].until)}`, `${leftOf(s.unlocks[0].until)}. Normal rules for everything else.`];
+  if (s.unlocks.length) return ['amber', 'unlock', `${s.unlocks.length} things have extra time`, 'Normal rules for everything else.'];
   if (s.learning?.early) return ['amber', 'shield', 'Ready to start blocking', checkedText(s.learning)];
   if (s.learning?.finished) return ['amber', 'shield', 'Learning has finished', canStart(s) ? 'Unsorted programs are still open, until you start blocking.' : 'Unsorted programs are still open. Press Start blocking in the Parent panel on the PC.'];
   if (s.learning) return ['blue', 'shield', 'Learning mode', `FocusCollie is learning about this PC until ${new Date(s.learning.until).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}. Until then, apps it doesn’t know stay open, except in homework mode. Apps you have blocked or given set times still follow your rules.`];
@@ -580,6 +639,8 @@ function home() {
   if (!s) return [title('Home'), h('div', { class: 'card skeleton', 'aria-label': 'Loading' })];
   const [colour, glyph, head, sub] = statusOf(s);
   const running = s.enabled && (s.mode !== 'Normal' || s.unlocks.length > 0);
+  const allowed = running && !s.parentLock?.on && !pcLocked(s) ? allowedNow(s) : [];
+  leftShown = leftNow();
   const action = (key, glyph, label, on, act) => h('button', { class: on ? 'action on' : 'action', 'aria-pressed': on === null ? null : String(on), 'data-key': key, onclick: act },
     icon(glyph), h('span', {}, label), icon(on ? 'check' : 'chevron', 'end'));
   const limited = [...s.groups.filter(g => g.limit), ...(s.siteLimits ?? [])];
@@ -604,14 +665,20 @@ function home() {
     h('section', { class: `status ${colour}` }, icon(glyph), h('div', {}, h('small', { class: 'mode' }, 'Mode right now'), h('h2', {}, head), sub && h('p', {}, sub), nextLine(s) && h('p', { class: 'next' }, nextLine(s)),
         canStart(s) && h('div', { class: 'start' }, h('button', { class: 'primary', 'data-key': 'start-blocking', onclick: startBlocking }, 'Start blocking'),
           h('button', { class: 'secondary', 'data-key': 'see-apps', onclick: () => show('apps') }, 'See the apps first'))),
+      allowed.length > 1 ? h('ul', { class: 'rows allowed' }, allowed.map(u => {
+        const name = u.rule === ACCOUNT ? accountName() : u.name;
+        return h('li', {}, h('span', { class: 'grow' }, h('b', {}, name), h('small', {}, `until ${endTime(u.until)}, ${leftOf(u.until)}`)),
+          h('button', { class: 'more', 'aria-label': `More time for ${name}`, 'data-key': `more-${u.rule}`, onclick: () => moreTime(u) }, 'More time'));
+      })) : allowed.length === 1 && h('button', { class: 'primary', 'data-key': 'more', onclick: () => moreTime(allowed[0]) }, 'Give more time'),
       s.parentLock?.on && s.parentLock.canEnd && !paused(s) && lockEnds(s),
       s.parentLock?.on && paused(s) && !s.paused.updating ? h('button', { class: 'small', 'data-key': 'lock-again', onclick: busy(lockPc) }, 'Lock it now')
       : s.parentLock?.on ? h('button', { class: 'small', 'data-key': 'unlock-pc', onclick: busy(unlockPc) }, 'Unlock the PC')
       : pcLocked(s) ? h('button', { class: 'small', 'data-key': 'pc-time', onclick: busy(() => start('UnlockItem', minutes, s.pcHours.rule, `Account allowed until ${until(minutes)}.`)) }, `Allow the account for ${long(minutes)}`)
-      : running && h('button', { class: 'small', 'data-key': 'end', onclick: busy(() => tell({ do: 'clearOverrides' }, s.mode === 'FreeTime' && s.homeworkTimes?.until ? `Homework mode until ${endTime(s.homeworkTimes.until)}.` : 'Back to normal rules.')) }, 'End now')),
+      : running && h('button', { class: 'small', 'data-key': 'end', onclick: busy(() => tell({ do: 'clearOverrides' }, s.mode === 'FreeTime' && s.homeworkTimes?.until ? `Homework mode until ${endTime(s.homeworkTimes.until)}.` : 'Back to normal rules.')) }, allowed.length > 1 ? 'End all now' : 'End now')),
     h('section', {}, h('h2', {}, 'Quick controls'), h('div', { class: 'actions' },
       action('free', 'unlock', 'Allow everything', s.enabled && s.mode === 'FreeTime', busy(async () => {
-        if (await sure('Allow everything?', `${s.seriousBlocked ? 'Every app, and every website except blocked groups such as gambling,' : 'Every app and website'} will work on ${both([pc, ...sharers()].map(p => pcName(p)))} until ${until(minutes)}.`, 'Allow everything', false)) await start('FreeTime', minutes, undefined, `Everything is allowed until ${until(minutes)}.`);
+        if (s.enabled && s.mode === 'FreeTime') return moreTime(allowedNow(s)[0]); // Starting it again could make it shorter.
+        if (await sure('Allow everything?', `${EVERYTHING(s)} will work on ${both([pc, ...sharers()].map(p => pcName(p)))} until ${until(minutes)}.`, 'Allow everything', false)) await start('FreeTime', minutes, undefined, `Everything is allowed until ${until(minutes)}.`);
       })),
       action('homework', 'book', 'Homework mode', s.enabled && s.mode === 'HomeworkMode', busy(() => start('HomeworkMode', minutes, undefined, `Homework mode until ${until(minutes)}.`))),
       action('unlock', 'apps', sitesToo() ? 'Unlock an app or website' : 'Unlock an app', null, chooseUnlock),
@@ -914,14 +981,17 @@ function chooseUnlock() {
   }
   const fill = () => {
     const found = lines.filter(r => r.name.toLowerCase().includes(query)).sort((a, b) => a.name.localeCompare(b.name));
-    list.replaceChildren(...[...found, ...(query ? [] : [{ ids: [UNLISTED], name: 'Anything not on a list' }])].map(r =>
-      h('li', {}, h('button', { onclick: busy(async () => {
+    list.replaceChildren(...[...found, ...(query ? [] : [{ ids: [UNLISTED], name: 'Anything not on a list' }])].map(r => {
+      const has = now().unlocks.find(u => r.ids.includes(u.rule));
+      return h('li', {}, h('button', { onclick: busy(async () => {
         closeSheet();
+        if (has) return moreTime({ ...has, name: r.name });
         const done = `${r.name} allowed until ${untilFor(minutes, asksFor(r.ids))}.`;
         if (!await sureOf(r.ids, minutes)) return;
         if (r.ids.length === 1) await start('UnlockItem', minutes, r.ids[0], done);
         else await tell({ do: 'startOverride', kind: 'UnlockItem', minutes: lengthOf(minutes), rule: r.ids[0], rules: r.ids }, done);
-      }) }, r.name))));
+      }) }, has ? [h('span', { class: 'grow' }, r.name, h('small', {}, `Allowed until ${endTime(has.until)}`)), h('span', { class: 'more' }, 'More time')] : r.name));
+    }));
     if (!list.children.length) list.append(h('li', { class: 'quiet' }, 'Nothing matches that.'));
   };
   fill();
