@@ -1,0 +1,86 @@
+# XcodeGen makes the Xcode project from this:  cd ios && xcodegen
+name: FocusCollie
+options:
+  bundleIdPrefix: uk.focuscollie
+  deploymentTarget: { iOS: '16.4' }
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: '5.0'
+    MARKETING_VERSION: '1.0'
+    CURRENT_PROJECT_VERSION: '1'
+    TARGETED_DEVICE_FAMILY: '1'
+    ENABLE_USER_SCRIPT_SANDBOXING: NO # The script below reads phone/, outside this folder.
+targets:
+  FocusCollie:
+    type: application
+    platform: iOS
+    sources: [App, Shared]
+    preBuildScripts:
+      - name: Put the page together
+        script: |
+          export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+          node "$SRCROOT/build-web.mjs" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/web"
+        basedOnDependencyAnalysis: false
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: FocusCollie
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: { UIColorName: Paper, UIImageName: Launch }
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIUserInterfaceStyle: Light
+        UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: false }
+        NSCameraUsageDescription: FocusCollie uses the camera to scan the code that your child’s PC shows.
+        NSFaceIDUsageDescription: FocusCollie can use Face ID to open, instead of your phone PIN.
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true } # For the tests. archive.sh takes it out.
+        ITSAppUsesNonExemptEncryption: false # It only uses the encryption in iOS (CryptoKit and WebKit).
+    entitlements:
+      path: App/FocusCollie.entitlements
+      properties:
+        aps-environment: development
+        com.apple.security.application-groups: [group.uk.focuscollie.app]
+        com.apple.developer.associated-domains: ['applinks:focusguard.uk']
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: uk.focuscollie.app
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - target: AlertService
+  AlertService:
+    type: app-extension
+    platform: iOS
+    sources: [AlertService, Shared]
+    info:
+      path: AlertService/Info.plist
+      properties:
+        CFBundleDisplayName: FocusCollie alerts
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).AlertService
+    entitlements:
+      path: AlertService/AlertService.entitlements
+      properties:
+        com.apple.security.application-groups: [group.uk.focuscollie.app]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: uk.focuscollie.app.alerts
+  Tests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [{ path: Tests, includes: ['*.swift'] }]
+    dependencies: [{ target: FocusCollie }]
+    settings: { base: { GENERATE_INFOPLIST_FILE: YES } }
+  UITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies: [{ target: FocusCollie }]
+    settings: { base: { GENERATE_INFOPLIST_FILE: YES } }
+schemes:
+  FocusCollie:
+    build: { targets: { FocusCollie: all } }
+    test: { targets: [Tests, UITests] }

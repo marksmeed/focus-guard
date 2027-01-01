@@ -71,6 +71,7 @@ It holds no names, email addresses, PINs, rules, app lists or website names.
 
 The phone sends its push subscription to the PC in a sealed message. The PC encrypts each alert for that phone (RFC 8291) and
 gives it to the relay, which signs it with the website's VAPID key and passes it to Apple, Google, Mozilla or Microsoft.
+The iPhone app gets the same sealed alerts through Apple's own service (`docs/iphone-app.md`).
 The child decides when to ask, so there is at most one alert per app every 5 minutes, and 6 in 10 minutes. Apps asked for in one go (when several open together) share one alert. Neither the relay nor the push service can read the alert, and the relay doesn't store it or where it goes, except as below.
 
 News about FocusGuard itself (`Alert` and `Protected` in Activity) goes out as it happens. The same words aren't sent to a phone again for 6 hours after it was told,

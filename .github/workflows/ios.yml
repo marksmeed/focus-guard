@@ -1,0 +1,86 @@
+name: iPhone app
+
+on:
+  pull_request:
+    paths: ['ios/**', 'phone/**', '.github/workflows/ios.yml']
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: The page inside the app, in Chrome
+        run: |
+          npm install --no-save --prefix ios/Tests playwright-core@1
+          node ios/Tests/page.mjs
+      - name: What an upload asks Apple
+        run: node ios/Tests/apple.mjs
+
+  app:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env: { HOMEBREW_NO_AUTO_UPDATE: 1, HOMEBREW_NO_INSTALL_CLEANUP: 1 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Tools
+        run: brew install --quiet xcodegen mariadb php
+      - name: Build for the simulator
+        working-directory: ios
+        run: |
+          xcrun simctl boot 'iPhone 17' || true
+          xcodegen --quiet
+          set -o pipefail
+          xcodebuild build-for-testing -project FocusCollie.xcodeproj -scheme FocusCollie -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath build -quiet 2>&1 | grep -E 'error|warning: |FAILED' || true
+          test -d build/Build/Products/Debug-iphonesimulator/FocusCollie.app
+      - name: Start a relay and a pretend PC
+        run: ios/Tests/pc.sh "$RUNNER_TEMP/pc"
+      - name: Wait for the simulator
+        run: time xcrun simctl bootstatus 'iPhone 17' -b | tail -3
+      - name: Test
+        timeout-minutes: 22
+        working-directory: ios
+        run: |
+          mkdir -p "$RUNNER_TEMP/shots"
+          export TEST_RUNNER_SHOTS="$RUNNER_TEMP/shots" TEST_RUNNER_RELAY=http://127.0.0.1:8090/api/relay.php TEST_RUNNER_CODE="$(cat "$RUNNER_TEMP/pc/code")"
+          set -o pipefail
+          xcodebuild test-without-building -project FocusCollie.xcodeproj -scheme FocusCollie -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath build -resultBundlePath "$RUNNER_TEMP/result.xcresult" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 480 -maximum-test-execution-time-allowance 600 2>&1 | grep --line-buffered -E 'Test Case|error|isn.t on screen|Skipped|SUCCEEDED|FAILED|^ {2,}.*(label|Button|StaticText)| t = .*(Tap|Type|Press|Drag|Swipe|Waiting|Launch|Wait for)'
+      - name: What the PC and the relay said
+        if: failure()
+        run: tail -n 40 "$RUNNER_TEMP"/pc/{pc.log,php.log,answers} | cut -c1-600
+      # Drawn small, for reading where artifacts can't be downloaded.
+      - name: Pictures in the log
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/shots" || exit 0
+          for file in *.png; do
+            sips -s format jpeg -s formatOptions 60 -Z 1400 "$file" --out "${file%.png}.jpg" > /dev/null
+            echo "PICTURE ${file%.png} $(base64 -i "${file%.png}.jpg" | tr -d '\n')"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone-app
+          path: ${{ runner.temp }}/shots
+
+  iphone:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build for an iPhone, without Apple's signature
+        working-directory: ios
+        run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet xcodegen
+          mkdir "$RUNNER_TEMP/iphone"
+          ./archive.sh "$RUNNER_TEMP/iphone"

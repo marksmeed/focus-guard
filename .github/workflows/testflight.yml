@@ -1,0 +1,60 @@
+# Sends the iPhone app to App Store Connect, for its testers in TestFlight. See docs/iphone-app.md.
+name: iPhone test copy
+
+on:
+  push:
+    branches: [claude/project-thread-upsoy5]
+    paths: ['ios/build-number.txt']
+
+concurrency: testflight
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    runs-on: macos-26
+    timeout-minutes: 40
+    environment: app-store # Keeps the secrets for the branch above.
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with: { persist-credentials: false }
+      - name: Which number
+        id: which
+        run: |
+          number=$(tr -d '[:space:]' < ios/build-number.txt)
+          [[ $number =~ ^[0-9]+$ ]]
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+      - name: XcodeGen
+        if: steps.which.outputs.number != '0'
+        run: |
+          curl -sSLf -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Register the app's ids with Apple
+        if: steps.which.outputs.number != '0'
+        env:
+          APPLE_KEY: ${{ secrets.APPLE_KEY }}
+          APPLE_KEY_ID: ${{ secrets.APPLE_KEY_ID }}
+          APPLE_ISSUER: ${{ secrets.APPLE_ISSUER }}
+        run: |
+          for name in APPLE_KEY APPLE_KEY_ID APPLE_ISSUER; do [ -n "${!name}" ] || { echo "The secret $name is missing"; exit 1; }; done
+          node ios/apple.mjs
+      - name: Build
+        if: steps.which.outputs.number != '0'
+        env:
+          NUMBER: ${{ steps.which.outputs.number }}
+          TEAM: ${{ secrets.APPLE_TEAM }}
+        run: |
+          [ -n "$TEAM" ] || { echo 'The secret APPLE_TEAM is missing'; exit 1; }
+          mkdir "$RUNNER_TEMP/iphone"
+          ios/archive.sh "$RUNNER_TEMP/iphone" "$NUMBER" "$TEAM"
+      - name: Sign and send
+        if: steps.which.outputs.number != '0'
+        env:
+          APPLE_KEY: ${{ secrets.APPLE_KEY }}
+          APPLE_KEY_ID: ${{ secrets.APPLE_KEY_ID }}
+          APPLE_ISSUER: ${{ secrets.APPLE_ISSUER }}
+          APPLE_TEAM: ${{ secrets.APPLE_TEAM }}
+        run: ios/send.sh "$RUNNER_TEMP/iphone"

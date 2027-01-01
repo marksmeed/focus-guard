@@ -1,0 +1,23 @@
+
+/* Only in the iPhone app: buttons and headings can't be selected or dragged, as in other apps. */
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+input, textarea, .report { -webkit-user-select: text; user-select: text; }
+.setup > .quiet a, .small-print a { color: var(--accent-dark); }
+.setup > .secondary + .quiet { margin-top: 1rem; }
+/* What scrolls up goes behind this, not behind the clock. --pushed is how far the keyboard moved the page up (native.js). */
+body::before { content: ''; position: fixed; z-index: 2; inset: 0 0 auto; height: env(safe-area-inset-top); background: var(--bg); transform: translateY(var(--pushed, 0px)); pointer-events: none; }
+/* The slides (slides.js). The buttons stay in one place from slide to slide, where they fit. */
+#app:has(.slides) { padding-bottom: env(safe-area-inset-bottom); }
+.setup:has(.slides) { padding-bottom: 1.25rem; }
+.slides { display: flex; flex-direction: column; min-height: calc(100dvh - 5.25rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+.slides .split { min-height: 2.75rem; }
+.slides .back { margin-top: 0; }
+.slides .picture { margin-top: .5rem; padding: .5rem; border-radius: 1.25rem; background: #E6F5F3; }
+.slides .picture svg { display: block; width: 100%; max-height: 38dvh; }
+@media (max-height: 43rem) { .slides .picture svg { max-height: 19dvh; } .slides h1 { margin-top: .75rem; } }
+.slides h1 { margin: 1.25rem 0 .75rem; font-size: 1.75rem; text-wrap: balance; }
+.slides h1 ~ p + p { margin-top: .625rem; }
+.slides .next { margin-top: auto; padding-top: .75rem; }
+.dots { display: flex; justify-content: center; gap: .5rem; }
+.dots span { width: .5rem; height: .5rem; border-radius: 1rem; background: #B8C7C5; }
+.dots .on { width: 1.5rem; background: var(--accent); }

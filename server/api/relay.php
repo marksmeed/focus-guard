@@ -10,6 +10,7 @@
 // Run from the command line every 5 minutes, it sends the alerts a PC left for when it goes quiet:
 //   php relay.php watch
 //
+// With 'apple_key' (the .p8 file's text), 'apple_key_id' and 'apple_team' in that file, the iPhone app gets alerts too.
 // With 'nudge_url' and 'nudge_secret' in that file, PCs keep a line open to cloudflare/worker.js and are told when to ask.
 
 declare(strict_types=1);
@@ -37,6 +38,9 @@ const MAX_WAITING = 50;
 const RULES_LENGTH = 60000;       // the most that fits in fg_messages is 65535
 const SLOTS = ['now' => 65536, 'apps' => 262144, 'activity' => 131072, 'sites' => 262144, 'report' => 262144, 'preview' => 204800, 'rules' => 262144];
 const PUSH_HOSTS = '/^(web\.push\.apple\.com|fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|[a-z0-9-]+(\.[a-z0-9-]+)?\.notify\.windows\.com)$/';
+const APPLE_PHONE = '#^https://api(\.sandbox)?\.push\.apple\.com/3/device/[0-9a-f]{64,200}$#D'; // the iPhone app; the Home Screen app has an address on web.push.apple.com
+const APPLE_APP = 'uk.focuscollie.app';
+const APPLE_MOST = 4096;          // bytes in one alert
 
 final class Refusal extends Exception {
     public function __construct(public string $reason, public int $status = 400) { parent::__construct($reason); }
@@ -136,12 +140,10 @@ function nudge(?PDO &$db, array $config, string $id): void {
     run(connect($config), 'INSERT INTO fg_limits (id, hour, uses) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE hour = VALUES(hour), uses = VALUES(uses)', [$note, intdiv(time(), 3600) + 1, time()]);
 }
 
-/** The signed note (RFC 8292) that tells the push service who is sending. */
-function vapid(array $config, string $endpoint): string {
-    $url = parse_url($endpoint);
-    $claims = ['aud' => "https://{$url['host']}", 'exp' => time() + 43200, 'sub' => $config['vapid_subject']];
-    $input = b64u('{"typ":"JWT","alg":"ES256"}') . '.' . b64u(json_encode($claims, JSON_UNESCAPED_SLASHES));
-    if (!openssl_sign($input, $der, $config['vapid_private'], OPENSSL_ALGO_SHA256)) throw new RuntimeException('Could not sign');
+/** A note signed with an ES256 key (RFC 7519). */
+function signedNote(array $header, array $claims, string $key): string {
+    $input = b64u(json_encode($header)) . '.' . b64u(json_encode($claims, JSON_UNESCAPED_SLASHES));
+    if (!@openssl_sign($input, $der, $key, OPENSSL_ALGO_SHA256)) throw new RuntimeException('Could not sign');
     // OpenSSL writes SEQUENCE { INTEGER r, INTEGER s }; the note needs r and s as 32 bytes each.
     $at = 2;
     $raw = '';
@@ -150,7 +152,48 @@ function vapid(array $config, string $endpoint): string {
         $raw .= str_pad(ltrim(substr($der, $at + 2, $length), "\0"), 32, "\0", STR_PAD_LEFT);
         $at += 2 + $length;
     }
-    return "vapid t=$input." . b64u($raw) . ", k={$config['vapid_public']}";
+    return "$input." . b64u($raw);
+}
+
+/** Tells the push service who is sending (RFC 8292). */
+function vapid(array $config, string $endpoint): string {
+    $claims = ['aud' => 'https://' . parse_url($endpoint, PHP_URL_HOST), 'exp' => time() + 43200, 'sub' => $config['vapid_subject']];
+    return 'vapid t=' . signedNote(['typ' => 'JWT', 'alg' => 'ES256'], $claims, $config['vapid_private']) . ", k={$config['vapid_public']}";
+}
+
+/** The same for the iPhone app. Apple wants one note used for 20 minutes to an hour, so it is kept beside the settings. */
+function appleNote(array $config): string {
+    $file = dirname(settings()) . '/apple-note.json';
+    $kept = json_decode((string)@file_get_contents($file), true);
+    if (is_array($kept) && ($kept['at'] ?? 0) > time() - 2700 && $kept['at'] <= time() && ($kept['key'] ?? null) === $config['apple_key_id']) return $kept['note'];
+    $note = signedNote(['alg' => 'ES256', 'kid' => $config['apple_key_id']], ['iss' => $config['apple_team'], 'iat' => time()], $config['apple_key']);
+    $new = @tempnam(dirname($file), 'note'); // Only this server's own account can read what tempnam makes.
+    if (!$new || dirname($new) !== dirname($file) || file_put_contents($new, json_encode(['at' => time(), 'key' => $config['apple_key_id'], 'note' => $note])) === false || !rename($new, $file)) {
+        if ($new) @unlink($new);
+        error_log('FocusGuard relay: the note for Apple was not kept, and Apple refuses too many new ones');
+    }
+    return $note;
+}
+
+/** Hands a sealed alert to Apple for the iPhone app, which opens it (ios/AlertService). Until then it only says to open the app. */
+function pushApple(array $config, string $endpoint, string $sealed, int $keep): void {
+    if (empty($config['apple_key']) || empty($config['apple_key_id']) || empty($config['apple_team'])) throw new Refusal('apple not set up', 503); // The PC tries again later.
+    $payload = ['aps' => ['alert' => ['title' => 'FocusCollie', 'body' => 'Open the app to see what’s new.'], 'sound' => 'default', 'mutable-content' => 1], 'sealed' => b64u($sealed)];
+    $json = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    if (strlen($json) > APPLE_MOST) { unset($payload['sealed']); $json = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE); }
+    try { $note = appleNote($config); }
+    catch (RuntimeException $e) { error_log('FocusGuard relay: apple_key can\'t be used'); throw new Refusal('apple not set up', 503); } // Other phones' alerts still go.
+    $curl = curl_init($endpoint);
+    curl_setopt_array($curl, [
+        CURLOPT_POST => true, CURLOPT_POSTFIELDS => $json, CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_TIMEOUT => 15,
+        CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_2TLS, // Apple takes nothing older.
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: bearer ' . $note, 'apns-topic: ' . APPLE_APP, 'apns-push-type: alert', 'apns-priority: 10', 'apns-expiration: ' . (time() + $keep)],
+    ]);
+    $reply = curl_exec($curl);
+    $status = (int)curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+    $reason = json_decode((string)$reply, true)['reason'] ?? '';
+    if ($status === 410 || in_array($reason, ['BadDeviceToken', 'DeviceTokenNotForTopic'], true)) throw new Refusal('gone', 410);
+    if ($status !== 200) { error_log("FocusGuard relay: Apple said $status $reason"); throw new Refusal("push $status", 502); }
 }
 
 /** @param int $keep How many seconds the push service keeps it for a phone that is off. */
@@ -158,8 +201,9 @@ function push(array $config, string $endpoint, string $sealed, int $keep = 1800)
     $url = parse_url($endpoint);
     $ok = is_array($url) && ($url['scheme'] ?? '') === 'https' && preg_match(PUSH_HOSTS, $url['host'] ?? '')
         && !isset($url['port']) && !isset($url['user']) && !isset($url['pass']);
-    // A test setup can send alerts to itself instead.
-    if (!$ok && !(isset($config['push_test_prefix']) && str_starts_with($endpoint, $config['push_test_prefix']))) throw new Refusal('bad endpoint');
+    $test = $config['push_test_prefix'] ?? null; // A test setup can send alerts to itself instead.
+    if (preg_match(APPLE_PHONE, $endpoint) || ($test !== null && str_starts_with($endpoint, "{$test}3/device/"))) { pushApple($config, $endpoint, $sealed, $keep); return; }
+    if (!$ok && !($test !== null && str_starts_with($endpoint, $test))) throw new Refusal('bad endpoint');
     $curl = curl_init($endpoint);
     curl_setopt_array($curl, [
         CURLOPT_POST => true,
