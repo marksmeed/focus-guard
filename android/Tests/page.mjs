@@ -55,7 +55,25 @@ const press = name => page.getByRole('button', { name, exact: true }).first().cl
 const back = () => page.evaluate(() => nativeBack());
 
 await page.goto(`http://localhost:${server.address().port}/`);
+await has('It says what FocusCollie is', 'Hello, and welcome');
+check('Back leaves the app from the first one', !await back());
+await press('Next');
+await has('and that it has two parts', 'Your phone and their PC');
+check('The phone’s Back shows the one before', await back());
+await has('which is the first', 'Hello, and welcome');
+await press('Next');
+await press('Next');
+await has('and how requests work', 'Can I have a bit longer?');
+await press('Back');
+await has('Back shows the one before', 'Your phone and their PC');
+await press('Next');
+await press('Next');
+await has('and where to get the program for the PC', 'Go to focuscollie.uk');
+check('The slides ask for nothing', await page.evaluate(() => !asked.some(op => /alert(s|Address)$/i.test(op) && op !== 'alerts')), await page.evaluate(() => asked));
+await press('Connect to your child’s PC');
 await has('It says how to connect', 'Connect to your child’s PC');
+await page.reload();
+await has('The slides show once', 'Connect to your child’s PC');
 check('Back leaves the app from there', !await back());
 await press('Scan the code');
 await has('The scanner is the page’s own', 'Use a photo of the code');

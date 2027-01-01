@@ -14,7 +14,7 @@ const phone = (from, to = from) => cpSync(join(root, 'phone', from), join(out, t
 for (const file of ['app.js', 'opening.js', 'rules.js', 'vendor/inter.woff2', 'vendor/qrcode.mjs', 'icons/shield.svg', 'icons/apple-180.png']) phone(file);
 phone('link.js', 'web-link.js');
 phone('lock.js', 'web-lock.js');
-for (const file of ['link.js', 'lock.js', 'manifest.js', 'native.js', 'made-up.js']) cpSync(join(root, 'ios/Web', file), join(out, file));
+for (const file of ['link.js', 'lock.js', 'manifest.js', 'native.js', 'made-up.js', 'slides.js']) cpSync(join(root, 'ios/Web', file), join(out, file));
 writeFileSync(join(out, 'style.css'), readFileSync(join(root, 'phone/style.css'), 'utf8') + readFileSync(join(root, 'ios/Web/more.css'), 'utf8'));
 
 /** Changes what must be there, so that a change in phone/ can't quietly undo it. */

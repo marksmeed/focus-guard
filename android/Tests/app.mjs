@@ -87,7 +87,11 @@ function why() {
 }
 
 async function lookRound() {
-  await has('It says how to connect', 'Connect to your child’s PC', 60);
+  await has('It says what FocusCollie is', 'Hello, and welcome', 60);
+  await picture('1-slide');
+  for (const words of ['Your phone and their PC', 'Can I have a bit longer?', 'Let’s start with the PC']) { await press('Next'); await has('The next slide shows', words); }
+  await press('Connect to your child’s PC');
+  await has('It says how to connect', 'Connect to your child’s PC');
   await picture('1-welcome');
   await press('Look round with a made-up PC');
   await page.fill('[name=a]', '1234');
@@ -304,7 +308,8 @@ async function release() {
   adb('uninstall', APP);
   adb('install', released);
   shell(`am start -W -n ${APP}/.MainActivity`);
-  check('Release: it opens', await tapOn(/^Look round with a made-up PC$/, 60), screen().slice(-1500));
+  check('Release: it opens', await tapOn(/^Skip$/, 60), screen().slice(-1500));
+  check('Release: the slides can be skipped', await tapOn(/^Look round with a made-up PC$/, 20), screen().slice(-1500));
   for (const field of [0, 1]) {
     await tapNode(n => n.includes('class="android.widget.EditText"'), 20, field);
     await sleep(1500);

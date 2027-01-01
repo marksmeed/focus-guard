@@ -12,7 +12,7 @@ android {
         applicationId = "uk.focuscollie.app" // Can't be changed once the app is in Google Play.
         minSdk = 29
         targetSdk = 36
-        versionCode = 2 // Up by one for each upload to Google Play.
+        versionCode = 3 // Up by one for each upload to Google Play.
         versionName = "1.0.0"
     }
     buildFeatures { buildConfig = true }
