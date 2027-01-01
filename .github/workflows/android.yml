@@ -1,0 +1,125 @@
+name: Android app
+
+on:
+  pull_request:
+    paths: ['android/**', 'ios/Web/**', 'ios/build-web.mjs', 'ios/Tests/pc.sh', 'phone/**', '.github/workflows/android.yml']
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: The page inside the app, in Chrome
+        run: |
+          npm install --no-save --prefix android/Tests playwright-core@1
+          node android/Tests/page.mjs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: Build, check and test
+        working-directory: android
+        run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease
+      - name: What Lint said
+        if: always()
+        run: grep -E '\[[A-Za-z0-9]+\]$|errors,' android/app/build/reports/lint-results-debug.txt || true; ls -l android/app/build/outputs/apk/*/*.apk
+      - name: Copies for the emulators
+        run: |
+          mkdir test-copy
+          cp android/app/build/outputs/apk/debug/app-debug.apk test-copy/
+          # Signed with a key that is only for this run.
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -storepass android -alias test -keyalg RSA -keysize 2048 -dname CN=Test
+          "$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner" sign --ks "$RUNNER_TEMP/test.jks" --ks-pass pass:android --out test-copy/app-release.apk android/app/build/outputs/apk/release/app-release-unsigned.apk
+          ls -l test-copy
+      # What Google Play takes, not signed yet. See docs/android-app.md.
+      - name: The bundle in the log
+        run: |
+          file=android/app/build/outputs/bundle/release/app-release.aab
+          echo "BUNDLE-SUM $(sha256sum < "$file")"
+          base64 -w 4000 "$file" | sed 's/^/BUNDLE /'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FocusCollie-test-copy
+          path: test-copy
+
+  phone:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix: { android: [36, 34, 30] } # 30 comes with a WebView that is too old, and has to say so.
+    services:
+      db:
+        image: mariadb:10.11
+        env: { MARIADB_DATABASE: fg, MARIADB_USER: fg, MARIADB_PASSWORD: test, MARIADB_RANDOM_ROOT_PASSWORD: 'yes' }
+        ports: ['3306:3306']
+        options: --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - uses: actions/download-artifact@v4
+        with:
+          name: FocusCollie-test-copy
+      - name: Get an emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          export ANDROID_AVD_HOME="$HOME/.android/avd" # Otherwise the two tools below look in different places on GitHub.
+          mkdir -p "$ANDROID_AVD_HOME"
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image='system-images;android-${{ matrix.android }};google_apis;x86_64'
+          yes | "$tools/sdkmanager" --install emulator platform-tools "$image" > /dev/null
+          echo no | "$tools/avdmanager" create avd --name phone --package "$image" --device pixel_6
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back emulated -memory 4096 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          sleep 15
+          pgrep -f 'avd phone' > /dev/null || { cat "$RUNNER_TEMP/emulator.log"; exit 1; }
+      - name: Start a relay and a pretend PC
+        env: { PC_DB: 'mysql:host=127.0.0.1;dbname=fg' }
+        run: ios/Tests/pc.sh "$RUNNER_TEMP/pc"
+      - name: Wait for the emulator
+        timeout-minutes: 8
+        run: |
+          timeout 420 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 1; done' || { tail -n 40 "$RUNNER_TEMP/emulator.log"; adb devices; exit 1; }
+          for name in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $name 0; done
+          adb shell input keyevent 82
+      - name: Test
+        timeout-minutes: 15
+        run: |
+          npm install --no-save --prefix android/Tests playwright-core@1
+          mkdir -p "$RUNNER_TEMP/shots"
+          node android/Tests/app.mjs app-debug.apk "$RUNNER_TEMP/pc" "$RUNNER_TEMP/shots" app-release.apk
+      - name: What the phone, the PC and the relay said
+        if: failure()
+        run: |
+          timeout 30 adb logcat -d | grep -iE 'focuscollie|AndroidRuntime|chromium|GCM|C2DM' | tail -n 120 | cut -c1-400
+          tail -n 40 "$RUNNER_TEMP"/pc/{pc.log,php.log,answers} | cut -c1-600
+          tail -n 20 "$RUNNER_TEMP/emulator.log"
+      # Drawn small, for reading where artifacts can't be downloaded.
+      - name: Pictures in the log
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/shots" || exit 0
+          command -v convert > /dev/null || sudo apt-get install -y -qq imagemagick > /dev/null
+          for file in *.png; do
+            [ -f "$file" ] || continue
+            convert "$file" -resize x1400 -quality 60 "${file%.png}.jpg" || { echo "The emulator gave no whole picture for $file"; continue; }
+            echo "PICTURE ${file%.png} $(base64 -w0 "${file%.png}.jpg")"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-app-${{ matrix.android }}
+          path: ${{ runner.temp }}/shots

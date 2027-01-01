@@ -16,7 +16,7 @@ const LOCK_AFTER = 60_000; // out of sight for this long
 const UNLISTED = '*unlisted*';
 
 const { iPhone, installed, look, colours, iconFile } = window.device; // from manifest.js
-const { app } = window.device; // Only in the iPhone app from the App Store: what it does itself (ios/Web/manifest.js).
+const { app } = window.device; // Only in the apps from the App Store (ios/) and for Android (android/): what they do themselves (Web/manifest.js).
 
 let pcs = [];
 let pc = null;            // the PC on screen
@@ -394,7 +394,7 @@ async function subscription(renew) {
 async function turnOnAlerts() {
   // Asked first: iPhone only shows the question straight after a tap.
   if (await Notification.requestPermission() !== 'granted') {
-    toast(iPhone ? 'Alerts are off for this app. Turn them on in Settings, Notifications, then tap this app’s name.' : 'Alerts are blocked. Allow notifications for this site in your browser’s settings.', true);
+    toast(app?.alertsOff ?? (iPhone ? 'Alerts are off for this app. Turn them on in Settings, Notifications, then tap this app’s name.' : 'Alerts are blocked. Allow notifications for this site in your browser’s settings.'), true);
     return false;
   }
   localStorage.alerts = 'on';
@@ -1820,7 +1820,7 @@ function lockApp() {
 
 function sayFaceDropped() {
   faceDropped = false;
-  sheet(`Unlocking with ${FACE} is off`, [app ? h('p', {}, 'A face or fingerprint was added or removed on this iPhone, so FocusCollie needs your phone PIN. If that wasn’t you, check Face ID in the iPhone’s Settings.')
+  sheet(`Unlocking with ${FACE} is off`, [app ? h('p', {}, app.faceChanged ?? 'A face or fingerprint was added or removed on this iPhone, so FocusCollie needs your phone PIN. If that wasn’t you, check Face ID in the iPhone’s Settings.')
     : h('p', {}, 'The phone’s own passcode works in its place, so anyone who knows that could have opened FocusCollie. The phone PIN is now the only way in.'),
     h('p', { class: 'quiet' }, app ? 'You can turn it on again in Settings here.' : 'If your child doesn’t know the passcode, you can turn it on again in Settings.'), h('button', { class: 'primary', onclick: closeSheet }, 'OK')], () => { if (!locked) toldFaceGone().catch(e => console.warn(e)); });
 }
@@ -1984,7 +1984,7 @@ function chooseIcon(code) {
 }
 
 async function scan() {
-  if (app) { await scanInApp(); return; }
+  if (app?.scan) { await scanInApp(); return; }
   const say = h('p', { class: 'quiet', role: 'status' }, 'Point the camera at the code on the PC.');
   const video = h('video', { class: 'camera', playsinline: true, 'aria-label': 'Camera' });
   video.muted = true;
