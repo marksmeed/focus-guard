@@ -59,6 +59,12 @@ main.setup > .link:not(.back), .card > .link { display: block; margin: .5rem aut
 .status.teal { background: var(--accent-light); } .status.teal > .icon { color: var(--accent); }
 .status.blue { background: #DBEAFE; } .status.blue > .icon { color: #1D4ED8; }
 .status.grey { background: #EEF1F1; } .status.grey > .icon { color: var(--quiet); }
+.status .primary { flex: 1 0 100%; margin-top: 0; }
+.status .start .primary { margin-top: .75rem; }
+.status .allowed { flex: 1 0 100%; margin: 0; padding: 0 .875rem; border-radius: .75rem; background: var(--card); }
+.rows.allowed li { min-height: 3.75rem; }
+.allowed small, .pick small { display: block; color: var(--quiet); font-size: .875rem; font-weight: 400; }
+.more { display: inline-flex; align-items: center; flex: none; min-height: 2.75rem; padding: 0 .875rem; border-radius: .625rem; background: var(--accent-light); color: var(--accent-dark); font-weight: 650; font-size: .9375rem; }
 .status small.mode { display: block; font-size: .8125rem; color: var(--quiet); }
 .status .start { margin-top: .25rem; }
 .status p.next { margin-top: .5rem; font-size: .875rem; font-weight: 600; }
