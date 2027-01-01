@@ -12,6 +12,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     private let bridge = Bridge()
     private var started = false
     private var cleared = false
+    private var opening = 0
     private var waiting: String?
 
     override private init() {
@@ -33,7 +34,9 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     /// iOS can start an app before the phone is unlocked, when the keys can't be read and it would look like a new install.
-    private func open() async {
+    private func open(attempt: Int = 1) async {
+        opening += 1
+        let this = opening
         while !UIApplication.shared.isProtectedDataAvailable { try? await Task.sleep(nanoseconds: 300_000_000) }
         #if DEBUG
         if !cleared, ProcessInfo.processInfo.arguments.contains("-fresh") { // For UITests. Link.swift clears the rest.
@@ -41,13 +44,28 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
         cleared = true
         #endif
-        await tellAlerts()
+        // Nothing else would ever fill an empty page, so it is loaded again if it doesn't say that it has started.
+        Task {
+            try? await Task.sleep(nanoseconds: UInt64(12 * attempt) * 1_000_000_000)
+            guard !started, this == opening else { return }
+            NSLog("FocusCollie: the page hasn't started, attempt %d", attempt)
+            await open(attempt: min(attempt + 1, 5))
+        }
+        // The second time it doesn't wait for iOS to answer about alerts, in case that is what took so long. hasStarted() asks again.
+        if attempt == 1 { await tellAlerts() } else { tell("default") }
+        guard this == opening else { return }
         view.load(URLRequest(url: Self.home))
     }
 
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        NSLog("FocusCollie: the page didn't load: %@", String(describing: error))
+    }
+
     /// The page asks at once whether alerts are allowed, so it is told before anything else runs.
-    private func tellAlerts() async {
-        let start = "window.nativeStart = { alerts: '\(await Alerts.shared.permission())' };"
+    private func tellAlerts() async { tell(await Alerts.shared.permission()) }
+
+    private func tell(_ permission: String) {
+        let start = "window.nativeStart = { alerts: '\(permission)' };"
         let scripts = view.configuration.userContentController
         scripts.removeAllUserScripts()
         scripts.addUserScript(WKUserScript(source: start, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -59,7 +77,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
             addEventListener('unhandledrejection', e => { document.title += `. Error: ${e.reason?.stack ?? e.reason}`; });
             """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         #endif
-        if started { _ = try? await view.evaluateJavaScript(start + " true") }
+        if started { view.evaluateJavaScript(start + " true") }
     }
 
     /// The app is on screen again. Alerts may have been turned on or off in Settings meanwhile.
@@ -68,6 +86,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// The page can be told where to go from now on.
     func hasStarted() {
         started = true
+        Task { await tellAlerts() }
         if let waiting { go(waiting) }
     }
 
