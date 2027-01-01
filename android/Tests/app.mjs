@@ -147,7 +147,8 @@ async function rules() {
     const { loadPcs, poll, savePc, send } = await import('./link.js');
     const { pack } = await import('./rules.js');
     const pc = (await loadPcs())[0], set = 'S'.repeat(22), out = {};
-    const until = async test => { for (let i = 0; i < 40; i++) { await poll(pc); if (test()) return true; await new Promise(r => setTimeout(r, 500)); } return false; };
+    // The app's own page asks for news as well, and what it was given isn't given again, so this looks at what the app keeps.
+    const until = async test => { for (let i = 0; i < 40; i++) { await poll(pc); const { data, v } = (await loadPcs())[0]; Object.assign(pc, { data, v }); if (test()) return true; await new Promise(r => setTimeout(r, 500)); } return false; };
     const told = async command => { const id = await send(pc, command); let result; await until(() => result = pc.data.now.results.find(r => r.id === id)); return result; };
     out.start = await told({ do: 'shareRules', set, pcs: [{ id: 'L'.repeat(22), name: 'LAPTOP' }] });
     out.sent = await until(() => pc.data.rules?.set === set);
