@@ -113,6 +113,12 @@ check('Nothing on any page is about an iPhone', await page.evaluate(async () => 
 }));
 await page.evaluate(() => nativeGo('#requests/made-up'));
 await has('A tapped alert opens its page', 'Sam asked for 30 min of Minecraft');
+await page.locator('.request .primary').first().click();
+await page.click('nav >> text=Home');
+await press('Give more time');
+await has('More time can be given', 'More time for Minecraft');
+await picture('more-time');
+check('Back closes that too', await back() && !await page.locator('dialog[open]').count());
 
 await page.evaluate(() => { localStorage.faceChanged = 'yes'; });
 await page.reload();
