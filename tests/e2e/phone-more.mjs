@@ -14,13 +14,13 @@ const TYPES = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
 const FAKE = `
 window.sent = [];
 export async function loadAlerts() { return []; }
-export async function poll(pc) { pc.seenAt = Date.now(); if (window.quiet) return []; return ['now']; }
+export async function poll(pc) { pc.seenAt = Date.now(); pc.clock = window.ahead ?? 0; if (window.quiet) return []; return ['now']; }
 export async function send(pc, command) {
   sent.push({ pc: pc.id, ...command });
   const id = String(sent.length), now = { ...pc.data.now, results: [{ id, ok: true }] };
   if (command.do === 'startOverride') {
-    const open = Date.parse(now.requests.find(r => r.rule === command.rule)?.openUntil ?? 0), midnight = new Date().setHours(24, 0, 0, 0);
-    const from = open > Date.now() && command.minutes <= 240 && Date.now() + (command.minutes + 1) * 60000 < midnight ? open : Date.now();
+    const at = Date.now() + (window.ahead ?? 0), open = Date.parse(now.requests.find(r => r.rule === command.rule)?.openUntil ?? 0), midnight = new Date(at).setHours(24, 0, 0, 0);
+    const from = open > at && command.minutes <= 240 && at + (command.minutes + 1) * 60000 < midnight ? open : at;
     const until = new Date(from + command.minutes * 60000).toISOString();
     if (command.kind === 'FreeTime') Object.assign(now, { mode: 'FreeTime', until });
     else now.unlocks = [...now.unlocks.filter(u => u.rule !== command.rule), { rule: command.rule, name: now.unlocks.find(u => u.rule === command.rule)?.name ?? command.rule, until }];
@@ -45,7 +45,7 @@ const check = (name, ok, more) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' :
 const apps = { apps: [], rules: [{ id: 'mine', name: 'Minecraft', kind: 'App' }, { id: 'steam', name: 'Steam', kind: 'App' }, { id: 'site:video.test', name: 'video.test', kind: 'Site' }] };
 
 /** The phone app at this time of day, with what the PC says. "pcs" is how many PCs have it, with the same rules. */
-async function open(clock, now, pcs = 1) {
+async function open(clock, now, pcs = 1, ahead = 0) {
   const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, timezoneId: 'Europe/London', serviceWorkers: 'block' })).newPage();
   page.setDefaultTimeout(8000);
   page.on('pageerror', e => check('No error in the phone app', false, e.message));
@@ -54,6 +54,7 @@ async function open(clock, now, pcs = 1) {
     pc: `PC-${i}`, child: 'Sam', enabled: true, mode: 'Normal', maxMinutes: 1440, results: [], requests: [], phones: [], groups: [], closedNow: [], unlocks: [], defaultGroup: 'Blocked',
     ...(pcs > 1 && { sharing: { set: 's', pcs: [] } }), ...now, ...(i && now.other),
   } } }));
+  await page.addInitScript(ahead => { window.ahead = ahead; }, ahead);
   await page.goto(`http://localhost:${server.address().port}/app/`);
   await page.waitForSelector('text=Connect to your child');
   await page.evaluate(async all => {
@@ -108,6 +109,35 @@ await p.press('give');
 await p.status_says('video.test allowed until 16:30');
 await p.page.waitForFunction(() => sent.length === 2);
 check('Each PC gets the minutes that end it at the same time', JSON.stringify((await p.sent()).map(s => s.minutes)) === '[30,54]', await p.sent());
+await p.page.context().close();
+
+// Or where it is allowed for longer already: that stays.
+for (const [name, here, there] of [['A website', { unlocks: [{ rule: 'site:video.test', name: 'video.test', until: until('16:00:00') }] }, { unlocks: [{ rule: 'site:video.test', name: 'video.test', until: until('18:00:00') }] }],
+  ['Everything', { mode: 'FreeTime', until: until('16:00:00') }, { mode: 'FreeTime', until: until('18:00:00') }]]) {
+  p = await open('15:36:20', { ...here, other: there }, 2);
+  await p.press('more');
+  await p.press('give');
+  await p.status_says('until 16:30').then(ok => ok || p.status_says('Ends at 16:30'));
+  await p.page.locator('#toast', { hasText: 'allowed until 16:30' }).waitFor().catch(() => {});
+  const sent = await p.sent(), toast = await p.page.locator('#toast').innerText();
+  check(`${name} isn’t made shorter on another PC with the same rules`, sent.length === 1 && sent[0].pc === 'pc0' && !/too/.test(toast), [sent, toast]);
+  await p.page.context().close();
+}
+
+// The rules keep it open past the new end, and the child asked: the PC adds to that, so as little as possible is sent.
+p = await open('15:36:20', { unlocks: [{ rule: 'mine', name: 'Minecraft', until: until('16:00:50') }], requests: [{ rule: 'mine', name: 'Minecraft', minutes: 15, at: until('15:35:00'), openUntil: until('17:00:00') }] });
+await p.press('more');
+await p.press('give');
+await p.status_says('Minecraft allowed until 17:01');
+check('Nothing much is added to what is open for longer', (await p.sent())[0].minutes === 1, await p.sent());
+await p.page.context().close();
+
+// A phone whose clock is 3 minutes fast.
+p = await open('15:39:20', { unlocks: [{ rule: 'mine', name: 'Minecraft', until: until('16:00:50') }] }, 1, -180_000);
+check('The time left goes by the PC’s clock', await p.status_says(/2[45] min left/), await p.status());
+await p.press('more');
+await p.press('give');
+check('And so does the new end', await p.status_says('Minecraft allowed until 16:30') && (await p.sent())[0].minutes === 54, [await p.status(), await p.sent()]);
 await p.page.context().close();
 
 // Several, with the account.

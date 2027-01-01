@@ -135,6 +135,10 @@ function say(message, bad = false, keep = bad ? 7000 : 3500) {
 // ---------- Commands ----------
 
 /** The same, and for what PCs with the same rules have in common, tells those as well. */
+/** Whether this PC allows it until then or later already. */
+const allowsUntil = ({ data: { now } }, { kind, rule, ends }) => kind === 'FreeTime' ? now?.mode === 'FreeTime' && Date.parse(now.until) >= ends
+  : !!now?.unlocks?.some(u => u.rule === rule && Date.parse(u.until) >= ends);
+
 async function tell(command, done, target = pc, toast = say) {
   const others = sharers(target);
   const same = others.length ? forAll(command, target) : null;
@@ -143,6 +147,7 @@ async function tell(command, done, target = pc, toast = say) {
   const [on, off] = [[], []];
   await Promise.all(others.map(async p => {
     if (!online(p)) await check(p);
+    if (same.ends && online(p) && allowsUntil(p, same)) return; // More time here mustn't make it shorter there.
     // One that is off doesn't get it later: free time for this evening isn't for another one.
     (online(p) && await tellOne(same, null, p, () => {}) ? on : off).push(pcName(p));
   }));
@@ -221,16 +226,18 @@ const untilFor = (mins, asks) => lengthOf(mins) > 240 || Date.now() + (lengthOf(
 /** The requests waiting for these. */
 const asksFor = ids => (now()?.requests ?? []).filter(r => ids.includes(r.rule));
 const endTime = d => time(d) === '00:00' ? 'midnight' : time(d);
-const leftOf = d => `${short(Math.max(1, Math.round((new Date(d) - Date.now()) / 60_000)))} left`;
+/** The time on the PC, which is what its times go by: the phone's own clock can be wrong. */
+const pcTime = (target = pc) => Date.now() + (target?.clock ?? 0);
+const leftOf = d => `${short(Math.max(1, Math.round((new Date(d) - pcTime()) / 60_000)))} left`;
 /**
  * The minutes to send so that the PC ends it in the same minute as this. A PC where the child asked for more of something still
  * open adds them to the time that has left (ClosingNotice.ExtraFrom), so there it's only the minutes after that.
  */
 function minutesTo(ends, rule, target) {
-  const minute = d => Math.floor(d / 60_000), all = Math.max(1, minute(ends) - minute(Date.now()));
+  const at = pcTime(target), minute = d => Math.floor(d / 60_000), all = Math.max(1, minute(ends) - minute(at));
   const asked = rule && target.data.now?.requests?.find(r => r.rule === rule)?.openUntil, open = asked ? Date.parse(asked) : 0;
-  const more = minute(ends) - minute(open);
-  return open > Date.now() && more >= 1 && more <= 240 && Date.now() + (more + 1) * 60_000 < new Date().setHours(24, 0, 0, 0) ? more : all;
+  const more = Math.max(1, minute(ends) - minute(open)); // Open until then anyway: as little as possible.
+  return open > at && more <= 240 && at + (more + 1) * 60_000 < new Date(at).setHours(24, 0, 0, 0) ? more : all;
 }
 // "Ends at 17:30.", "Ends at midnight." or "Ends tomorrow at 09:00."
 const endsAt = d => {
@@ -520,8 +527,8 @@ const accountName = () => child() ? `${child()}’s account` : 'Your child’s a
 
 /** More time for what is allowed already. It comes after the time that is left, and the button says when it then ends. */
 function moreTime(u) {
-  const target = pc, most = Date.now() + (now().maxMinutes ?? 720) * 60_000, midnight = new Date().setHours(24, 0, 0, 0), everything = u.kind === 'FreeTime';
-  const from = Math.max(Date.now(), Date.parse(u.until));
+  const target = pc, at = pcTime(), most = at + (now().maxMinutes ?? 720) * 60_000, midnight = new Date(at).setHours(24, 0, 0, 0), everything = u.kind === 'FreeTime';
+  const from = Math.max(at, Date.parse(u.until));
   const choices = [[15, '+15m'], [30, '+30m'], [60, '+1h']].map(([m, label]) => [m, label, `${long(m)} more`, from + m * 60_000])
     .concat(from < midnight ? [[ALL_DAY, 'Until midnight', 'Until midnight', midnight]] : []).filter(([, , , ends]) => ends <= most);
   const name = u.rule === ACCOUNT ? accountName() : u.name;
