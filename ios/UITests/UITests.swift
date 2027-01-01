@@ -14,6 +14,9 @@ final class UITests: XCTestCase {
         app.terminate()
         app.launchArguments = []
         app.launch()
+        let from = Date()
+        sees("FocusCollie is locked", within: 60) // A slow Mac can show an empty page for longer than 15 seconds first.
+        print("   label: the page was there \(Int(Date().timeIntervalSince(from))) s after opening again")
     }
 
     private func setting(_ name: String) -> String? { ProcessInfo.processInfo.environment[name].flatMap { $0.isEmpty ? nil : $0 } }
