@@ -1,4 +1,9 @@
-// FocusGuard website: menu, hero video, download version, ideas form. No cookies. Visit counting is in analytics.js.
+// FocusCollie website: menu, hero video, download version, ideas form. No cookies. Visit counting is in analytics.js.
+var words = document.getElementById('words');
+words = words ? JSON.parse(words.textContent) : {};
+// A text in the page's language, with {0} and {1} filled in. The list of texts is SCRIPT_WORDS in build.py.
+function say(text, a, b) { return (words[text] || text).replace('{0}', a).replace('{1}', b); }
+
 (function () {
   var toggle = document.querySelector('.nav-toggle');
   if (toggle) toggle.addEventListener('click', function () {
@@ -35,8 +40,8 @@
       var p = video.play(); if (p && p.catch) p.catch(function () {});
       var pause = hero.querySelector('.pause');
       pause.addEventListener('click', function () {
-        if (video.paused) { video.play(); pause.setAttribute('aria-label', 'Pause video'); pause.textContent = '\u275A\u275A'; }
-        else { video.pause(); pause.setAttribute('aria-label', 'Play video'); pause.textContent = '\u25B6'; }
+        if (video.paused) { video.play(); pause.setAttribute('aria-label', say('Pause video')); pause.textContent = '\u275A\u275A'; }
+        else { video.pause(); pause.setAttribute('aria-label', say('Play video')); pause.textContent = '\u25B6'; }
       });
     }
   }
@@ -46,7 +51,7 @@
   if (meta) {
     fetch('/updates/latest.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (feed) {
       var mb = Math.round((feed.size || 0) / 1048576);
-      meta.textContent = 'Version ' + feed.version + (mb ? ' \u00B7 about ' + mb + ' MB' : '') + ' \u00B7 Windows 10 and 11 \u00B7 Free';
+      if (mb) meta.textContent = say('Version {0} \u00B7 about {1} MB \u00B7 Windows 10 and 11 \u00B7 Free', feed.version, mb);
     }).catch(function () {});
   }
   var auto = document.querySelector('[data-autostart]');
@@ -73,7 +78,7 @@
     b.addEventListener('click', function () {
       document.querySelectorAll('.amounts button').forEach(function (o) { o.setAttribute('aria-pressed', o === b ? 'true' : 'false'); });
       var a = b.getAttribute('data-amount');
-      go.textContent = a ? 'Donate £' + a + ' with Stripe' : 'Donate with Stripe';
+      go.textContent = a ? say('Donate £{0} with Stripe', a) : say('Donate with Stripe');
       // Stripe's page starts at the chosen amount (in pence); with Other, the donor types their own.
       var base = go.getAttribute('data-base');
       go.setAttribute('href', a ? base + '?__prefilled_amount=' + (parseInt(a, 10) * 100) : base);
@@ -90,10 +95,10 @@
   form.addEventListener('submit', function (e) {
     e.preventDefault();
     var msg = form.querySelector('.form-msg');
-    msg.textContent = 'Sending\u2026';
+    msg.textContent = say('Sending\u2026');
     fetch(form.action, { method: 'POST', body: new FormData(form) }).then(function (r) { return r.json(); }).then(function (res) {
-      msg.textContent = res.ok ? 'Thank you, your message has been sent. I will reply by email.' : (res.error || 'Sorry, your message didn\u2019t send. Please try again.');
+      msg.textContent = res.ok ? say('Thank you, your message has been sent. I will reply by email.') : say(res.error || 'Sorry, your message didn\u2019t send. Please try again.');
       if (res.ok) form.reset();
-    }).catch(function () { msg.textContent = 'Sorry, your message didn\u2019t send. Please try again.'; });
+    }).catch(function () { msg.textContent = say('Sorry, your message didn\u2019t send. Please try again.'); });
   });
 })();

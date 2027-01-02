@@ -1013,7 +1013,7 @@ export default {
   'the same group on both PCs': 'lo stesso gruppo su entrambi i PC',
   'Wrong PIN.': 'PIN errato.',
   'On {0}||days': '{0}',
-  '{0} to {1}||times': 'dalle {0} alle {1}',
+  '{0} to {1}||times': '{0}-{1}',
   '{0} hours': { one: '{0} ora', other: '{0} ore' },
   '{0} minutes': { one: '{0} minuto', other: '{0} minuti' },
   '{0} more minutes': { one: '{0} minuto in più', other: '{0} minuti in più' },
