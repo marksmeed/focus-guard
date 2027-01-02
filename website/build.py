@@ -99,6 +99,15 @@ SCRIPT_WORDS = ["Version {0} · about {1} MB · Windows 10 and 11 · Free", "Pla
 # Only on the pages in other languages.
 PC_IN_ENGLISH = "The Windows app is in English for now. The parent app for your phone is in your language."
 
+# What the download and help pages say about the signature: first before the signed wording is switched on, then after.
+SIGNED = False  # True once Mark has read the publisher's name in Windows' own question.
+SIGNED_WORDS = (('Not yet digitally signed · <a href="#smartscreen">What this means</a>', 'Digitally signed · <a href="#smartscreen">What this means</a>'),
+    ('<strong>Why does Windows show a warning?</strong><p>Windows SmartScreen warns you about apps that haven’t been digitally signed, and FocusCollie hasn’t been signed yet. If you downloaded it from focuscollie.uk and are happy to carry on, choose <strong>More info</strong> and then <strong>Run anyway</strong>.</p>',
+     '<strong>Why might Windows show a warning?</strong><p>FocusCollie is digitally signed, so Windows can tell you who made it. However, Windows SmartScreen can still warn you about a newly signed app until enough people have downloaded it. If you see the warning, choose <strong>More info</strong> and check that the publisher is <strong>Open Source Developer Mark Smeed</strong>, which is me. If it is, and you downloaded FocusCollie from focuscollie.uk, choose <strong>Run anyway</strong>. If it shows any other name, please don’t run it, and <a href="/contact.html">let me know</a>.</p>'),
+    ('<p>Windows shows this for apps that haven’t been digitally signed, and FocusCollie hasn’t been signed yet. If you downloaded it from focuscollie.uk, choose <strong>More info</strong> and then <strong>Run anyway</strong>.</p>',
+     '<p>Windows can show this for a newly signed app until enough people have downloaded it. FocusCollie is digitally signed, so Windows can also tell you who made it. If you see the warning, choose <strong>More info</strong> and check that the publisher is <strong>Open Source Developer Mark Smeed</strong>, which is me. If it is, and you downloaded FocusCollie from focuscollie.uk, choose <strong>Run anyway</strong>. If it shows any other name, please don’t run it, and <a href="/contact.html">let me know</a>.</p>'))
+SIGNED_LINE, SIGNED_BOX, SIGNED_HELP = (words[SIGNED] for words in SIGNED_WORDS)
+
 INLINE = r"</?(?:a|strong|em|b|br|code)\b[^>]*>"
 # The words between two tags that aren't inside a line, or in an attribute that is read out or shown.
 TEXT = re.compile(rf"(?<=[>\0])((?:[^<>\0]|{INLINE})+)(?=[<\0])")
@@ -313,12 +322,12 @@ DOWNLOAD = f'''
       <p class="lead">FocusCollie is free, and works on Windows 10 and Windows 11.</p>
       <a class="btn btn-primary btn-big" href="/download/FocusGuard-Setup.exe" data-autostart>{WIN}Download for Windows</a>
       <p class="meta" data-version>Windows 10 and 11 · Free</p>
-      <p class="signed">{SHIELD_O}Not yet digitally signed · <a href="#smartscreen">What this means</a></p>
+      <p class="signed">{SHIELD_O}{SIGNED_LINE}</p>
     </div>
     <img src="/assets/img/dl-laptop.jpg" width="340" height="140" alt="" class="dl-pic">
   </div>
   <ul class="reqs"><li>{I_PC}Windows 10 or 11</li><li>{I_KEY}Administrator access</li><li>{I_PHONE}No phone needed</li></ul>
-  <div class="info-box" id="smartscreen">{I_INFO}<div><strong>Why does Windows show a warning?</strong><p>Windows SmartScreen warns you about apps that haven’t been digitally signed, and FocusCollie hasn’t been signed yet. If you downloaded it from focuscollie.uk and are happy to carry on, choose <strong>More info</strong> and then <strong>Run anyway</strong>.</p></div></div>
+  <div class="info-box" id="smartscreen">{I_INFO}<div>{SIGNED_BOX}</div></div>
 </div></section>
 <section><div class="wrap">
   <h2>How do I set up FocusCollie?</h2>
@@ -456,7 +465,7 @@ HELP = f'''
   <details><summary>Why do websites stop opening in every browser?</summary><p>If FocusCollie has been damaged or partly deleted, Chrome, Edge, Brave and Firefox may wait for it and open nothing. Run <strong>FocusCollie Setup</strong> again to repair it, or use Setup to remove it properly. Your settings are kept.</p></details>
   <details><summary>Can my child get round FocusCollie with a VPN?</summary><p>No, a VPN makes no difference to which apps are allowed, because FocusCollie checks the apps on the PC itself. You can also block the VPN app if you would rather it wasn’t used.</p></details>
   <details><summary>Does FocusCollie work without the internet?</summary><p>Yes. The rules are kept on the PC, so blocking carries on as normal. You only need the internet for updates, for sorting new Store apps and for PIN reset emails.</p></details>
-  <details><summary>Why does Windows say “Windows protected your PC”?</summary><p>Windows shows this for apps that haven’t been digitally signed, and FocusCollie hasn’t been signed yet. If you downloaded it from focuscollie.uk, choose <strong>More info</strong> and then <strong>Run anyway</strong>.</p></details>
+  <details><summary>Why does Windows say “Windows protected your PC”?</summary>{SIGNED_HELP}</details>
   <div class="stuck">{I_MAIL}<div><h2>Still stuck?</h2><p>Send me a message and I will do my best to help.</p></div><a class="btn btn-primary" href="/contact.html">Contact me</a></div>
 </div></section>
 '''
@@ -523,6 +532,8 @@ if __name__ == "__main__":
     urls = "".join(f"  <url><loc>{u}</loc><lastmod>{UPDATED}</lastmod></url>\n" for u in made)
     (DIST / "sitemap.xml").write_text(f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{urls}</urlset>\n', encoding="utf-8")
     print("Built", len(made), "pages into", DIST)
+    # Both wordings about the signature must be there in every language, whichever is switched on.
+    for lang in list(used): translated("<head></head><body>" + "".join(f"<div>{words}</div>" for pair in SIGNED_WORDS for words in pair) + "</body>", lang)
     wrong = {lang: list(dict.fromkeys(texts)) for lang, texts in missing.items()}
     for lang in used:
         file = ROOT / "words" / f"{lang}.json"
