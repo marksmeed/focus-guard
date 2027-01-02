@@ -6113,3 +6113,5 @@ Otherwise it stays locked until {0} on {1}.
 = Sonst bleibt es bis {1} um {0} gesperrt.
 You have changes that aren’t saved yet.
 = Du hast Änderungen, die noch nicht gespeichert sind.
+Set up||menu
+= Einrichtung

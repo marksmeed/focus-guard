@@ -6113,3 +6113,5 @@ Otherwise it stays locked until {0} on {1}.
 = Yoksa {1} {0} saatine kadar kilitli kalır.
 You have changes that aren’t saved yet.
 = Kaydedilmemiş değişiklikleriniz var.
+Set up||menu
+= Kurulum

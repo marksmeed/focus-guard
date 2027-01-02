@@ -55,11 +55,13 @@ function Invoke-Setup([string] $method, [object[]] $arguments, [string] $hangAt 
 function Test-Running { @(Get-Service FocusGuard, FocusGuardGuard -ErrorAction SilentlyContinue | Where-Object Status -eq 'Running').Count -eq 2 }
 function Get-Ids { @(Get-Process FocusGuard.Service -ErrorAction SilentlyContinue | Where-Object SessionId -eq 0 | ForEach-Object Id | Sort-Object) }
 function Send-FocusGuard([string] $command) {
+    # Written before connecting: the service hangs up after 10 quiet seconds, and the first ConvertTo-Json can take that long on a busy PC.
+    $request = @{ command = $command; pin = $pin; minutes = 15 } | ConvertTo-Json -Compress
     $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'FocusGuard', [System.IO.Pipes.PipeDirection]::InOut)
     $pipe.Connect(5000)
     try {
         $writer = New-Object System.IO.StreamWriter($pipe); $writer.AutoFlush = $true
-        $writer.WriteLine((@{ command = $command; pin = $pin; minutes = 15 } | ConvertTo-Json -Compress))
+        $writer.WriteLine($request)
         $line = (New-Object System.IO.StreamReader($pipe)).ReadLine()
         if ($line) { return $line | ConvertFrom-Json } # Nothing, when the request is dropped.
     } finally { $pipe.Dispose() }
