@@ -2,6 +2,7 @@
 // It keeps people out of the app on this phone. It isn't sent anywhere, and it isn't the PC's PIN.
 
 import { appStore, decode, encode } from './link.js';
+import { many, tr } from './words.js';
 
 const ROUNDS = 600_000;
 const FREE_TRIES = 5;
@@ -52,7 +53,8 @@ export function checkPhonePin(pin) {
 }
 async function check(pin) {
   const left = openAt - performance.now();
-  if (left > 0) return `Too many wrong PINs. Keep this open and try again in ${left > 60_000 ? `${Math.ceil(left / 60_000)} minutes` : `${Math.ceil(left / 1000)} seconds`}.`;
+  if (left > 0) return left > 60_000 ? many(Math.ceil(left / 60_000), 'Too many wrong PINs. Keep this open and try again in {0} minutes.', 'Too many wrong PINs. Keep this open and try again in {0} minutes.')
+    : many(Math.ceil(left / 1000), 'Too many wrong PINs. Keep this open and try again in {0} seconds.', 'Too many wrong PINs. Keep this open and try again in {0} seconds.');
   await save({ ...lock, tries: lock.tries + 1 }); // Counted first, so closing the app in the middle doesn't give a free try.
   if (await hashOf(pin, lock.salt, lock.rounds) === lock.hash) {
     await save({ ...lock, tries: 0 });
@@ -61,7 +63,7 @@ async function check(pin) {
   }
   const wait = waitFor(lock.tries);
   openAt = performance.now() + wait;
-  return wait ? `Wrong PIN. Try again in ${wait / 60_000} minute${wait > 60_000 ? 's' : ''}.` : 'Wrong PIN.';
+  return wait ? many(wait / 60_000, 'Wrong PIN. Try again in {0} minute.', 'Wrong PIN. Try again in {0} minutes.') : tr('Wrong PIN.');
 }
 
 // ---------- Face ID, Touch ID or fingerprint ----------

@@ -1,0 +1,16 @@
+name: Website
+
+on:
+  pull_request:
+    paths: ['website/**', '.github/workflows/website.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  languages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the website and check that every text is there in every language
+        run: python3 website/build.py missing

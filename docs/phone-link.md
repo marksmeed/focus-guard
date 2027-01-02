@@ -258,6 +258,14 @@ on a PC until a parent has seen what does and said yes.
 - Stop sharing, on a phone or with the PIN at the PC, leaves the rules as they are. It also stops when the last phone is removed.
 - Raise `SharedRules.Format`, and `FORMAT` in `phone/rules.js`, whenever a shared record changes. A test fails until then. PCs with different formats can't exchange rules until they are updated.
 
+## Languages
+
+The phone app is in English, French, German, Italian, Polish, Spanish and Turkish. It follows the phone, or the choice under Settings, Language. English is in the code, and each other language is one file in `phone/words/` with the English as the key. How to write a text so that it can be translated is in `phone/words.js`.
+
+After changing a text, run `node tests/phone-words.mjs`. It says what each language is missing or no longer needs, and GitHub runs it too. What is missing shows in English. To add a language, start from `node tests/phone-words.mjs list`, add the file, and then its name in `LANGUAGES` in `words.js` and in `FILES` in `sw.js`.
+
+What the PC sends, such as alerts, activity details and the names of its groups, is still in English, and so are the PC's own buttons. So the translations give those buttons their English names, in quotation marks. Change these together with the PC app.
+
 ## The phone app's own lock
 
 Connecting a phone includes choosing a **phone PIN**. It opens the app on that phone and is separate from the PC PIN. The app
