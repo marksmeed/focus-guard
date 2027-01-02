@@ -2934,7 +2934,7 @@ internal sealed class ParentForm : ChromeForm
     internal string OpenedWith => _pin;
     internal string Page => _page;
     internal void OpenPage(string page) => ShowPage(page);
-    internal bool HasUnsaved => _groupDirty;
+    internal bool HasUnsaved => _groupDirty || _homeworkPage.HasUnsaved || _pcTime.HasUnsaved || _rewards.HasUnsaved;
 
     private void ShowLanguage(StatusInfo status)
     {
@@ -2945,10 +2945,10 @@ internal sealed class ParentForm : ChromeForm
     {
         var chosen = _language.SelectedIndex <= 0 ? null : Core.Words.Languages[_language.SelectedIndex - 1].Key;
         if (_last is not { } status || chosen == status.Language) return;
-        if (_groupDirty)
+        if (HasUnsaved)
         {
             ShowLanguage(status);
-            ShowMessage(false, "You changed the times of a group and haven’t saved them. Save them first.");
+            ShowMessage(false, _groupDirty ? "You changed the times of a group and haven’t saved them. Save them first." : "You have changes that aren’t saved yet. Save them first.");
             return;
         }
         if (await SendAsync(new IpcRequest { Command = IpcCommands.SetLanguage, Language = chosen }, "The language is changed.")) LanguageChosen?.Invoke(this, _last!);

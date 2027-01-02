@@ -155,13 +155,18 @@ export function newest(key, pcs) {
 // nothing counts as renamed. What the phone saves has the English names too, as its language can change.
 const GROUPS = { Games: tr('Games'), Videos: tr('Videos'), Social: tr('Social'), Utilities: tr('Utilities') };
 const shown = name => Object.hasOwn(GROUPS, name) ? GROUPS[name] : name;
-const asOnPc = name => Object.keys(GROUPS).find(key => GROUPS[key] === name) ?? name;
+// A group a parent made can have that name too ("Jeux"). It keeps it when the PC's own one is there as well.
+const asOnPc = (name, group, groups) => {
+  const key = Object.keys(GROUPS).find(k => GROUPS[k] === name), first = key?.toLowerCase();
+  return !key || group && group.id !== first && groups.some(g => g !== group && (g.id === first || g.name === name || g.name === key)) ? name : key;
+};
 const rename = (list, how) => list?.map(x => ({ ...x, name: how(x.name) }));
-const inParts = (parts, how) => parts?.groups ? { ...parts, groups: rename(parts.groups, how) } : parts;
+const groupsIn = (list, how) => list?.map(g => ({ ...g, name: how(g.name, g, list) }));
+const inParts = (parts, how) => parts?.groups ? { ...parts, groups: groupsIn(parts.groups, how) } : parts;
 function inData({ now, rules, activity, ...rest }, how) {
-  const week = w => w && { ...w, groups: rename(w.groups, how) };
+  const week = w => w && { ...w, groups: groupsIn(w.groups, how) };
   return { ...rest,
-    ...now && { now: { ...now, groups: rename(now.groups, how), closedNow: rename(now.closedNow, how), unlocks: rename(now.unlocks, how), requests: rename(now.requests, how),
+    ...now && { now: { ...now, groups: groupsIn(now.groups, how), closedNow: rename(now.closedNow, how), unlocks: rename(now.unlocks, how), requests: rename(now.requests, how),
       next: now.next && { ...now.next, name: how(now.next.name) }, reward: now.reward && { ...now.reward, group: how(now.reward.group) },
       questions: now.questions?.map(q => q.group ? { ...q, group: how(q.group) } : q), weeks: now.weeks && { this: week(now.weeks.this), last: week(now.weeks.last) } } },
     ...rules && { rules: { ...rules, parts: inParts(rules.parts, how) } },

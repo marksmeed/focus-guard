@@ -31,6 +31,7 @@ internal sealed class HomeworkPage : UserControl
     private View _view = View.Times;
     private StatusInfo? _last;
     private bool _dirty;
+    public bool HasUnsaved => _dirty;
 
     private readonly FlatButton _start = new("Start now…") { Anchor = AnchorStyles.Right | AnchorStyles.Top };
 

@@ -130,7 +130,26 @@ public sealed class WordList
         public string Part = "";
         public int Letters;
         public int[] Order = Array.Empty<int>();
-        public Regex? Whole;
+        public string[] Around = Array.Empty<string>();
+
+        /// <summary>The values in a text made from this one, each as short as it can be, or null if it wasn't.</summary>
+        public List<string>? Values(string text)
+        {
+            var (from, last) = (Around[0].Length, text.Length - Around[Around.Length - 1].Length);
+            if (last <= from || !text.StartsWith(Around[0], StringComparison.Ordinal) || !text.EndsWith(Around[Around.Length - 1], StringComparison.Ordinal)) return null;
+            var got = new List<string>();
+            for (var i = 1; i < Around.Length - 1; i++)
+            {
+                if (from + 1 > last) return null;
+                var at = text.IndexOf(Around[i], from + 1, last - from - 1, StringComparison.Ordinal);
+                if (at < 0) return null;
+                got.Add(text.Substring(from, at - from));
+                from = at + Around[i].Length;
+            }
+            if (last <= from) return null;
+            got.Add(text.Substring(from, last - from));
+            return got;
+        }
     }
 
     public string Language { get; }
@@ -148,7 +167,7 @@ public sealed class WordList
             var parts = Value.Split(english);
             return new Sentence
             {
-                Key = english, Words = w.Value, Part = parts.OrderByDescending(p => p.Length).First(), Letters = parts.Sum(p => p.Count(char.IsLetter)),
+                Key = english, Words = w.Value, Around = parts, Part = parts.OrderByDescending(p => p.Length).First(), Letters = parts.Sum(p => p.Count(char.IsLetter)),
                 Order = Value.Matches(english).Cast<Match>().Select(m => int.Parse(m.Value.Trim('{', '}'), CultureInfo.InvariantCulture)).ToArray(),
             };
         }).Where(s => s.Letters > 0).OrderByDescending(s => s.Letters).ThenByDescending(s => s.Key.Length).ToList();
@@ -179,7 +198,10 @@ public sealed class WordList
             if (_found.TryGetValue(text, out var known)) return known;
             if (_found.Count > MostKept) _found.Clear();
         }
+        _effort = new Effort();
         var words = Work(text, 0);
+        if (_effort.Left < 0) words = null;
+        _effort = null;
         if (FocusGuard.Core.Words.LeftInEnglish is not null) _ours.Add(words ?? "");
         if (words is null)
         {
@@ -190,8 +212,29 @@ public sealed class WordList
         return words;
     }
 
+    /// <summary>
+    /// What one text may cost, in letters looked through. Ours need a small part of it. Past it, the text stays in English.
+    /// </summary>
+    private sealed class Effort
+    {
+        public int Left = MostEffort;
+        public readonly Dictionary<(string, int), string?> Known = new();
+    }
+    [ThreadStatic] private static Effort? _effort;
+    internal const int MostEffort = 40_000;
+    /// <summary>A longer value is somebody's own text, unless it is a list.</summary>
+    private const int LongestValue = 100;
+
     /// <summary>The text in this language, or null if it isn't one of FocusCollie's.</summary>
     private string? Work(string text, int depth)
+    {
+        var effort = _effort!;
+        if (effort.Known.TryGetValue((text, depth), out var known)) return known;
+        effort.Left -= text.Length + 20;
+        return effort.Left < 0 ? null : effort.Known[(text, depth)] = WorkOut(text, depth);
+    }
+
+    private string? WorkOut(string text, int depth)
     {
         if (text.Length > 0 && text[text.Length - 1] == '\u200B') return null; // Words.Theirs
         if (Lookup(text) is { } words) return words;
@@ -256,16 +299,12 @@ public sealed class WordList
 
     private string? Made(string text, int depth, bool across)
     {
+        _effort!.Left -= text.Length;
         foreach (var sentence in _sentences)
         {
+            if (_effort.Left < 0) return null;
             if (text.IndexOf(sentence.Part, StringComparison.Ordinal) < 0) continue;
-            sentence.Whole ??= new Regex("^" + string.Concat(Value.Split(sentence.Key).Select((p, i) => i == 0 ? Regex.Escape(p) : "(.+?)" + Regex.Escape(p))) + "$",
-                RegexOptions.Singleline | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
-            Match match;
-            try { match = sentence.Whole.Match(text); }
-            catch (RegexMatchTimeoutException) { continue; }
-            if (!match.Success) continue;
-            var got = match.Groups.Cast<System.Text.RegularExpressions.Group>().Skip(1).Select(g => g.Value).ToList();
+            if (sentence.Values(text) is not { } got) continue;
             if (!across && got.Any(g => Ends.IsMatch(g))) continue;
             // A name by itself, such as "Command and Conquer", isn't a list.
             if (depth == 0 && sentence.Key == "{0} and {1}" && got.Any(g => Work(g, 1) is null)) continue;
@@ -286,7 +325,7 @@ public sealed class WordList
             for (var i = 0; i < got.Count; i++)
             {
                 while (values.Count <= sentence.Order[i]) values.Add("");
-                values[sentence.Order[i]] = Work(got[i], depth + 1) ?? got[i];
+                values[sentence.Order[i]] = (got[i].Length > LongestValue && got[i].IndexOf(", ", StringComparison.Ordinal) < 0 ? null : Work(got[i], depth + 1)) ?? got[i];
                 if (Day.IsMatch(got[i])) words = WithoutHour(words, sentence.Order[i], got[i] == "midnight");
             }
             return Fill(words, values, Language);

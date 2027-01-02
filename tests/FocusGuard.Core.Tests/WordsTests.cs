@@ -107,4 +107,32 @@ public class WordsTests
         Assert.Equal("en", Words.Choose(null, CultureInfo.GetCultureInfo("nl-NL")));
         Assert.Equal("tr", Words.Choose("tr", CultureInfo.GetCultureInfo("de-DE")));
     }
+
+    [Theory]
+    [InlineData(300)]
+    [InlineData(1000)]
+    [InlineData(3900)]
+    [InlineData(200_000)]
+    public void LongTextsAreQuick(int length)
+    {
+        var words = new[] { " at ", " of ", " (", ") ", " and ", ", ", " to ", ": ", " for ", " on ", ". ", " · ", "X", "a", "3", " " };
+        var random = new Random(7);
+        foreach (var language in new[] { "de", "es", "fr", "it", "pl", "tr" })
+        {
+            Words.In(language, "Games");
+            var name = new System.Text.StringBuilder();
+            while (name.Length < length) name.Append(words[random.Next(words.Length)]);
+            var time = System.Diagnostics.Stopwatch.StartNew();
+            Words.In(language, name.ToString());
+            Words.In(language, name + " was closed");
+            Assert.True(time.ElapsedMilliseconds < 1000, $"{language}: {time.ElapsedMilliseconds} ms");
+        }
+    }
+
+    [Fact]
+    public void ALongNameStaysAsItIs()
+    {
+        var name = string.Join(" and ", Enumerable.Repeat("Games", 30));
+        Assert.Equal($"{name} wurde geschlossen", Words.In("de", $"{name} was closed"));
+    }
 }
