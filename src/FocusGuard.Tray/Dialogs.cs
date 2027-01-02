@@ -16,11 +16,7 @@ internal abstract class StyledDialog : ChromeForm
         FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
         BackColor = Color.White, Padding = Padding.Empty, Margin = Padding.Empty,
     };
-    protected readonly FlowLayoutPanel Buttons = new()
-    {
-        FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Bottom, Height = Px(58), BackColor = Theme.WindowBg,
-        Padding = PxPad(Side - 8, 12, Side - 8, 12),
-    };
+    protected readonly ButtonRow Buttons = new(Side - 8);
 
     /// <summary>Makes the window as tall as what's in it. Call it after showing or hiding something.</summary>
     protected readonly Action Fit;
@@ -63,7 +59,13 @@ internal abstract class StyledDialog : ChromeForm
         Fit = () =>
         {
             outer.PerformLayout();
-            ClientSize = new Size(Px(width), titleBar.Height + outer.PreferredSize.Height + Buttons.Height + Px(2));
+            Buttons.FitTo(Px(width));
+            // Twice, as words can wrap another way in the height they get.
+            for (var i = 0; i < 2; i++)
+            {
+                ClientSize = new Size(Px(width), titleBar.Height + Math.Max(outer.PreferredSize.Height, Body.Bottom + Body.Margin.Bottom + outer.Padding.Bottom) + Buttons.Height + Px(2));
+                outer.PerformLayout();
+            }
         };
         Load += (_, _) => Fit();
         // It is placed before it has its real height, so a tall one could end below the taskbar on a small screen.
@@ -78,8 +80,8 @@ internal abstract class StyledDialog : ChromeForm
 
     protected FlatButton AddButton(string text, FlatButton.Kind kind, DialogResult result = DialogResult.None)
     {
-        var b = new FlatButton(text, kind) { DialogResult = result, Margin = PxPad(8, 0, 0, 0) };
-        Buttons.Controls.Add(b);
+        var b = new FlatButton(text, kind) { DialogResult = result };
+        Buttons.Add(b);
         return b;
     }
 }
@@ -760,9 +762,9 @@ internal sealed class LimitDialog : StyledDialog
         var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = PxPad(0, 4, 0, 8) };
         Label Unit(string text) => new() { Text = text, AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = PxPad(6, 10, 16, 0) };
         row.Controls.Add(new FieldFrame(_hours, 60, 40) { Margin = Padding.Empty });
-        row.Controls.Add(Unit("hours"));
+        row.Controls.Add(Unit("hours||after a number box"));
         row.Controls.Add(new FieldFrame(_minutes, 60, 40) { Margin = Padding.Empty });
-        row.Controls.Add(Unit("minutes"));
+        row.Controls.Add(Unit("minutes||after a number box"));
         Body.Controls.Add(row);
         Body.Controls.Add(_error);
         var ok = AddButton("OK", FlatButton.Kind.Primary);

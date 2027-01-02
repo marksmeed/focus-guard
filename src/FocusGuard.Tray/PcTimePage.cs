@@ -17,6 +17,7 @@ internal sealed class PcTimePage : UserControl
     private readonly FlatButton _save = new("Save changes", FlatButton.Kind.Primary);
     private StatusInfo? _last;
     private bool _dirty;
+    public bool HasUnsaved => _dirty;
 
     /// <summary>The hours were saved, and this is how things stand now.</summary>
     public event EventHandler<StatusInfo>? Saved;

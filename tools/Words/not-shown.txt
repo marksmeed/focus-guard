@@ -1,0 +1,1100 @@
+# Texts in the code that nobody is shown, or that are for us: names of files and settings, logs and faults. Anything else needs words in Words/*.txt.
+
+# AppRules.cs
+FocusGuard
+
+# Authenticator.cs
+FocusCollie
+
+# BlockedDialog.cs
+Example: this is what  sees
+
+# DaySummary.cs
+HomeworkMode
+
+# DayWindow.cs
+dddd d MMMM, HH:mm
+
+# DaySummary.cs
+Normal
+FreeTime
+Learning
+
+# PcCover.cs
+Segoe UI
+Segoe UI Light
+
+# PcCoverWords.cs
+dddd d MMMM
+'tomorrow,' dddd
+'on' dddd
+'on' dddd d MMMM
+
+# Essentials.cs
+C:\Program Files
+C:\Program Files (x86)
+
+# WaitingNews.cs
+ddd HH:mm
+
+# ChildHomework.cs
+d MMMM
+d MMMM yyyy
+d MMM
+
+# HomeworkWeb.cs
+Bad stamp.
+AdditionalBrowserArguments
+BrowserExecutableFolder
+UserDataFolder
+ReleaseChannelPreference
+ChannelSearchKind
+(function (s) {
+try {
+const button = document.querySelector(s);
+if (!button || button.tagName !== 'BUTTON' || button.type !== 'submit' || !button.form) return false;
+if ([...button.form.elements].some(e => e.tagName !== 'BUTTON' && e.type !== 'hidden')) return false;
+button.click();
+return true;
+} catch { return false; }
+(function (r, choose) {
+const all = (n, s) => [...n.querySelectorAll(s)], one = (n, s) => s ? n.querySelector(s) : null;
+const text = n => n ? (n.textContent || '').slice(0, 500) : '';
+if (r.tab && choose) {
+const tab = one(document, r.tab);
+if (!tab) return { state: 'wait' };
+if (tab.getAttribute('role') !== 'tab') return { state: 'changed' };
+tab.click();
+return { state: 'chosen' };
+if (!one(document, r.ready)) return { state: 'wait' };
+const rows = [];
+for (const row of all(document, r.rows)) {
+const key = one(row, r.key), title = one(row, r.title);
+if (!key && !title) {
+if (row.children.length > 1) return { state: 'changed' };
+continue; // The line that says there is nothing here.
+rows.push({ key: key ? key.getAttribute(r.keyAttribute) || '' : '', subject: text(one(row, r.subject)), title: text(title), due: text(one(row, r.due)), done: !!one(row, r.done) });
+return { state: 'read', rows };
+} catch { return { state: 'changed' }; }
+(function (r, press) {
+const all = (n, s) => [...n.querySelectorAll(s)], one = (n, s) => n.querySelector(s);
+const text = n => n ? (n.textContent || '').slice(0, 200) : '';
+if (press) {
+const what = one(document, press === 'tab' ? r.tab : r.next);
+if (!what) return { state: 'wait' };
+if (press === 'tab') { if (what.getAttribute('role') !== 'tab') return { state: 'changed' }; }
+else {
+const name = (what.getAttribute('aria-label') || what.title || '').trim().toLowerCase();
+if (what.tagName !== 'BUTTON' || what.type !== 'button' || name !== 'next week') return { state: 'changed' };
+if (what.disabled || what.getAttribute('aria-disabled') === 'true') return { state: 'last' };
+what.click();
+return { state: 'pressed' };
+const days = all(document, r.days);
+if (!one(document, r.week) || !days.length) return { state: 'wait' };
+return { state: 'read', week: { week: text(one(document, r.week)), days: days.map(d => ({ day: text(one(d, r.day)), closed: !!one(d, r.closed),
+lessons: all(d, r.lessons).map(l => ({ from: text(one(l, r.from)), to: text(one(l, r.to)), subject: text(one(l, r.subject)), room: text(one(l, r.room)) })) })) } };
+
+# HomeworkListPage.cs
+FocusGuard would read it, and open {0}.
+{0}{1}: due every
+Add {0}{1}
+Remove {0}{1}
+
+# SiteChecker.cs
+404 Not Found
+200 OK
+400 Bad Request
+403 Forbidden
+text/html; charset=utf-8
+502 Bad Gateway
+Upgrade:
+Proxy-
+Connection:
+{0} {1} HTTP/1.1
+{0}Connection: close
+HTTP/1.1 {0}
+Content-Type: {0}
+Content-Length: {0}
+Cache-Control: no-store
+Connection: close
+<!doctype html><html lang="en"><meta charset="utf-8"><title>{0}</title>
+<style>body{font:16px/1.5 "Segoe UI",sans-serif;color:#1f2937;max-width:32rem;margin:18vh auto;padding:0 1rem}h1{font-size:1.5rem}</style>
+<h1>{0} is blocked</h1><p>{1}.
+To ask for it, use the FocusCollie message by the clock.</p></html>
+
+# DefaultConfig.cs
+O=Google LLC
+%ProgramFiles%\Microsoft Office\
+%ProgramFiles(x86)%\Microsoft Office\
+O=Microsoft Corporation
+%ProgramFiles%\Google\Drive File Stream\
+O="Zoom Communications, Inc."
+O="Zoom Video Communications, Inc."
+\Minecraft Launcher\
+
+# LimiterRuntime.cs
+{0} program FocusCollie doesn't know left open until you sort them
+{0} programs FocusCollie doesn't know left open until you sort it
+
+# AiSites.cs
+Bad version.
+
+# HomeworkProviders.cs
+The built-in list of homework websites is missing.
+The list of homework websites is too big.
+Empty list of homework websites.
+Not a list of homework websites: '{0}'.
+Too few or too many homework websites.
+Homework website '{0}': {1}
+The same homework website twice.
+bad id
+bad name
+no address
+can't be on {0}
+not a sign-in address
+bad start page
+bad sign-in path
+bad sign-in button
+a link has nothing but its page
+a reminder has a subject and nothing to read
+nothing to read
+bad part of the page
+bad part of the lessons
+
+# AppReport.cs
+(Windows error
+FocusCollie {0}, {1}
+Report made {0}
+Apps on no list are allowed.
+Apps on no list are allowed while FocusCollie learns about this PC.
+Apps on no list are blocked.
+Apps on no list are blocked while FocusCollie learns about this PC.
+Programs left open until they are sorted: {0}
+No programs on no list were closed in the last 30 days.
+Programs closed in the last 30 days: {0}
+left open by this version
+left open until it is sorted
+always allowed by a parent
+goes with {0}
+depends on the program using it
+on no list
+Tried to close (it stayed open) {0} time, last on {1}.
+Now: {0}.
+Tried to close (it stayed open) {0} times, last on {1}.
+Closed {0} time, last on {1}.
+Closed {0} times, last on {1}.
+Signed by: {0}
+(another folder)\{0}
+nobody, or not valid
+someone with no company name
+d MMMM yyyy HH:mm
+
+# PhoneLink.cs
+Too many phones.
+Empty pairing.
+Incomplete pairing.
+No code matches this phone.
+Unknown phone.
+Empty command.
+Say whether to send them.
+Say whether to send it.
+can't close
+
+# OwnChanges.cs
+, because
+FocusCollie's list now leaves them open, so they're no longer “Open for now”
+FocusCollie's list now leaves them open, so it's no longer “Open for now”
+FocusCollie's list now leaves it open, so they're no longer “Open for now”
+
+# Antivirus.cs
+or
+
+# AppRules.cs
+Action
+
+# WindowsLogs.cs
+Microsoft-Windows-Windows Defender/Operational
+Microsoft-Windows-Windows Firewall With Advanced Security/Firewall
+Microsoft-Windows-AppLocker/EXE and DLL
+*[System[({0}) and TimeCreated[timediff(@SystemTime) <= {1}]]]
+EventID={0}
+SystemTime
+EventID
+Process Name
+Direction
+Active
+ApplicationPath
+FullFilePath
+FilePath
+FocusGuard.
+
+# PowerWatch.cs
+System
+
+# ServiceHealth.cs
+FocusGuard.Service
+HH:mm 'on' d MMM
+*[System[Provider[@Name='Microsoft-Windows-Kernel-Boot'] and EventID=27]]
+*[System[Provider[@Name='Microsoft-Windows-Eventlog'] and EventID=104]]
+registry watch
+Start
+Minimal
+Network
+Service
+SYSTEM\CurrentControlSet\Control\Session Manager\Environment
+Environment
+SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\{0}
+Debugger
+
+# CliCommands.cs
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+<Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+<Settings>
+<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+<Enabled>true</Enabled>
+</Settings>
+</Task>
+
+# HealthTask.cs
+FocusGuard Health Check
+<?xml version="1.0" encoding="UTF-16"?>
+<RegistrationInfo><Description>{0}</Description></RegistrationInfo>
+<Triggers>
+<BootTrigger><Enabled>true</Enabled></BootTrigger>
+<TimeTrigger>
+<Repetition><Interval>{0}</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>
+<StartBoundary>2026-01-01T00:00:00</StartBoundary>
+</TimeTrigger>
+</Triggers>
+<MultipleInstancesPolicy>{0}</MultipleInstancesPolicy>
+<StartWhenAvailable>true</StartWhenAvailable>
+<ExecutionTimeLimit>{0}</ExecutionTimeLimit>
+<Hidden>false</Hidden>
+<Actions Context="Author"><Exec><Command>{0}</Command><Arguments>{1}</Arguments></Exec></Actions>
+Keeps FocusCollie's two services answering.
+StopExisting
+Puts FocusCollie back if it is removed without the parent PIN.
+Removing FocusCollie with the PIN removes this too.
+IgnoreNew
+FocusGuard Startup Check
+not looked at
+
+# PcHoursService.cs
+Outside the account hours{0}
+Software\Microsoft\Windows\CurrentVersion\Policies\System
+HideFastUserSwitching
+DisableLockWorkstation
+
+# ParentForm.cs
+names
+websites
+requests
+homework
+phones
+https://focuscollie.uk/donate.html
+times-seen
+{0} You’ll find it under Unsorted on the Apps page.
+{0} You’ll find them under Unsorted on the Apps page.
+{0}FocusCollie first checks what is running.
+{0} Checked at {1}.
+d MMM yyyy, HH:mm
+https://focuscollie.uk/contact.html?v={0}
+https://focuscollie.uk/contact.html
+games
+{0} It works in homework mode too.
+Today: {0} closed · {1} asked for more time · {2} allowed · {3} declined · {4} daily limit reached.
+Today: {0} closed · {1} asked for more time · {2} allowed · {3} declined.
+{0} min · asked {1}
+· {0} min · asked {1}
+
+# Accounts.cs
+SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList
+ProfileImagePath
+
+# AiSites.cs
+The built-in list of AI helpers is missing.
+The list of AI helpers is too big.
+Empty list of AI helpers.
+Not a list of AI helpers: '{0}'.
+Too few or too many AI helpers.
+Not a website: '{0}'.
+Not a program.
+Not an extension.
+
+# Antivirus.cs
+Avast Software s.r.o.
+AVG Technologies USA, LLC
+AVG Technologies USA, Inc.
+Gen Digital Inc.
+NortonLifeLock Inc.
+Symantec Corporation
+ESET, spol. s r.o.
+norton
+Bitdefender SRL
+Kaspersky Lab JSC
+AO Kaspersky Lab
+Kaspersky Lab
+Malwarebytes Inc.
+Malwarebytes Corporation
+McAfee
+McAfee, LLC
+McAfee, Inc.
+Musarubra US LLC
+\\Browser\\|WebAdvisor|VPN|SecureLine|TuneUp|Clean|Driver Updater|Password Manager|Safe Kids|Safe Connect|True Key|Browser Guard|Bitdefender Agent|Installer|AntiTrack|BreachGuard|Battery Saver|Norton Utilities|Norton Family
+and
+
+# AntivirusService.cs
+Windows' list of services can't be read.
+ImagePath
+
+# AppCategories.cs
+The built-in app list is missing.
+Empty app list.
+Not an app list: '{0}'.
+Products
+ProductKind
+Game
+ProductFamily
+Properties
+Category
+
+# AppList.cs
+{0} · won't start with the PC
+{0} · not opened yet
+· put in {0} automatically
+· put in its group automatically
+· works in homework mode
+· closed in homework mode
+· left open until you sort it
+{0} You don’t have to choose now.
+
+# AppParts.cs
+(?<![a-z])crash[ _-]?(helper|report|handler|pad|processor|sender)|(?<![a-z])(auto[ _-]?)?updater(?![a-z])|(?<![a-z_])[a-z]*_?auto[ _-]?update(?![a-z])|(?<![a-z])update[ _-]?(service|helper|agent|checker|notifier)(?![a-z])
+
+# AppRules.cs
+{0}\Microsoft\Windows Defender
+{0}\Windows Defender
+{0}\Windows Defender Advanced Threat Protection
+Deny
+FilePathCondition
+Path
+Not a list of ours
+UserOrGroupSid
+Too many accounts
+RuleCollection
+Type
+Exe
+EnforcementMode
+Enabled
+Everything may run
+FilePathRule
+Id
+Description
+Conditions
+Not readable: {0}
+Not a list for programs
+Not switched on
+A rule that isn't by place
+Too long
+Exceptions
+A rule with more than one place
+An allow that isn't for everything
+Refuses for an account that isn't limited
+Refuses something that must always run
+A rule that neither allows nor refuses
+No line that lets everything else run
+
+# AppRulesService.cs
+Windows' Application Identity service didn't start
+Windows didn't keep the list as it was written
+Windows didn't let it open
+
+# AppRulesWindows.cs
+AppIDSvc
+ParentID
+Policy
+InstanceID
+
+# AppsPage.cs
+{0} Choose for any you need now.
+
+# Authenticator.cs
+otpauth://totp/{0}:{1}?secret={2}&issuer=FocusCollie
+
+# BackupAlert.cs
+The connected phones couldn't be read.
+Not every phone could be told.
+
+# BackupAlertService.cs
+FocusGuard/{0}
+
+# BrowserExtensions.cs
+Google\Chrome\User Data
+Microsoft\Edge\User Data
+BraveSoftware\Brave-Browser\User Data
+Extensions
+
+# BrowserPolicies.cs
+ExtensionInstallForcelist
+ExtensionSettings
+ProxySettings
+Could not take out {0}
+
+# BrowserPolicyService.cs
+Mozilla Corporation
+FocusGuard.Tray
+
+# BrowserWatcher.cs
+Browser watcher
+Browser check failed: {0}
+closing {0}, try {1}{2}: "{3}"
+closed the tab: {0}
+closing the whole window
+remembered {0} as "{1}"
+couldn't show the tab "{0}"
+another tab came up before "{0}" was looked at
+looked at the tab "{0}": {1}
+looked at the tab "{0}": no address
+reloaded or closed {0}: "{1}"
+FocusCollie websites: {0}
+
+# BrowserWindows.cs
+the tabs
+the tab showing, of {0}
+a new tab
+its close button
+FocusGuard websites: couldn't use {0}
+NewTab
+FocusCollie websites: no New tab button that works, so asking the window itself
+
+# Browsers.cs
+Google\Chrome
+Microsoft\Edge
+BraveSoftware\Brave
+Google\Chrome for Testing
+AllowSurfGame
+AllowDinosaurEasterEgg
+GeminiSettings
+SearchContentSharingSettings
+ThirdPartyAiChatSettings
+HelpMeWriteSettings
+HubsSidebarEnabled
+BraveAIChatEnabled
+
+# CliCommands.cs
+Usage: FocusGuard.Service.exe set-pin <new PIN> [current PIN]
+A PIN is already set.
+Give the current PIN as the second argument.
+Parent PIN set.
+FocusCollie already has settings here, and they can't be read.
+Config already exists at {0}
+Default config written to {0}
+Usage: FocusGuard.Service.exe configure --pin <PIN> [--user <name>] [--email <address>] [--learn | --enabled] [--send-unknown yes|no] [--harden]
+FocusCollie already has settings with a parent PIN.
+Use set-pin with the current PIN instead.
+FocusCollie's list of apps not to open has been taken out of Windows.
+Windows had no list of FocusCollie's.
+FocusGuard Clear App Rules
+<RegistrationInfo><Description>Takes FocusGuard's list of apps not to open out of Windows, once.</Description></RegistrationInfo>
+<AllowStartOnDemand>true</AllowStartOnDemand>
+<ExecutionTimeLimit>PT2M</ExecutionTimeLimit>
+<Actions Context="Author"><Exec><Command>{0}</Command><Arguments>clear-app-rules --result "{1}"</Arguments></Exec></Actions>
+Schedule.Service
+The Task Scheduler isn't there.
+Windows didn't run the task that clears the list.
+This needs an administrator: open Terminal (Admin) and run it again.
+Global\FocusGuardVerifyPin
+Usage: FocusGuard.Service.exe check-app <program path>
+antivirus running={0}
+antivirus listed={0}
+pc maker={0}; by it={1}
+pc maker={0}; by it=no
+pc maker=(none); by it={0}
+pc maker=(none); by it=no
+stopped=nothing found
+stopped={0} {1}
+Usage: FocusGuard.Service.exe check-process <process id>
+Usage: FocusGuard.Service.exe check-webview <process id>
+
+# ConfigVault.cs
+Config
+RemovalAllowed
+The key was removed again.
+StateHash
+KnownProgramsVersion
+SiteList-{0}
+
+# DataFolderSecurity.cs
+SeRestorePrivilege
+SeTakeOwnershipPrivilege
+
+# DateBox.cs
+ddd d MMM yyyy
+
+# Essentials.cs
+Temp
+Tasks
+Registration\CRMLog
+ServiceProfiles
+System32\Tasks
+System32\spool
+System32\com\dmp
+System32\FxsTmp
+System32\Microsoft\Crypto
+SysWOW64\Tasks
+SysWOW64\com\dmp
+SysWOW64\FxsTmp
+Microsoft\Windows Defender
+Windows Defender
+Windows Defender Advanced Threat Protection
+\Microsoft OneDrive\
+
+# ExtensionCheck.cs
+Local
+Local State
+Too big for a browser's own file.
+
+# FirefoxRules.cs
+Mozilla\Firefox
+DisableSafeMode
+DisableDeveloperTools
+Value
+Status
+
+# InstalledAppsScanner.cs
+Programs
+AppData\Roaming\Microsoft\Windows\Start Menu\Programs
+AppxManifest.xml
+AppListEntry
+DisplayName
+
+# InstalledPrograms.cs
+SOFTWARE\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages
+User
+SystemComponent
+NoRemove
+ParentKeyName
+UninstallString
+WindowsInstaller
+System32
+DisplayIcon
+InstallLocation
+$ProgressPreference = 'SilentlyContinue'; Remove-AppxPackage -Package '{0}'
+RunAsInvoker
+
+# InternetCheck.cs
+IsConnectedToInternet
+
+# KnownPrograms.cs
+The built-in list of known programs is missing.
+The list of known programs is too big.
+Empty list of known programs.
+Not a list of known programs: '{0}'.
+A part of the list is missing.
+Bad entry in the list of known programs: '{0}'.
+WindowsApps
+ModifiableWindowsApps
+Common Files
+Microsoft
+Google
+Microsoft Windows
+Google LLC
+Google Inc
+
+# LearningService.cs
+{0} Unsorted programs stay open until you start blocking.
+
+# LocalPolicy.cs
+Software\Policies\Microsoft\Windows\SrpV2
+Local policy
+Windows took too long over the PC's own policy
+Windows gave no handler for app rules
+Rule
+
+# LockScreenLessons.cs
+Not here yet.
+
+# NativeMethods.cs
+FileDescription
+OriginalFilename
+InternalName
+FileVersion
+origin={0} (result {1}), path length={2} (result {3}), folder={4}
+origin={0} (result {1}), path length={2} (result {3}), folder=(none)
+
+# NoAiAnswers.cs
+WebResultsOnly
+Default
+{0}\User Data
+com co.uk ie de fr es it nl pl pt be at ch dk se no fi cz gr hu ro ca com.au co.nz co.in co.za com.br com.mx co.jp
+ad ae al am as az ba bf bg bi bj bs bt by cat cd cf cg ci cl cm cn com.af com.ag com.ar com.bd com.bh com.bn com.bo com.bz com.co com.cu com.cy com.do com.ec com.eg com.et com.fj com.gh com.gi com.gt com.hk com.jm com.kh com.kw com.lb com.ly com.mm com.mt com.my com.na com.ng com.ni com.np com.om com.pa com.pe com.pg com.ph com.pk com.pr com.py com.qa com.sa com.sb com.sg com.sl com.sv com.tj com.tr com.tw com.ua com.uy com.vc com.vn co.ao co.bw co.ck co.cr co.id co.il co.ke co.kr co.ls co.ma co.mz co.th co.tz co.ug co.uz co.ve co.vi co.zm co.zw cv dj dm dz ee fm ga ge gg gl gm gy hn hr ht im iq is je jo kg ki kz la li lk lt lu lv md me mg mk ml mn mu mv mw ne nr nu pn ps rs ru rw sc sh si sk sm sn so sr st td tg tl tm tn to tt vu ws
+IncognitoModeAvailability
+BrowserGuestModeEnabled
+TorDisabled
+
+# OwnProgramRules.cs
+policy watch
+FileHash
+Dll
+
+# PageTitles.cs
+( - (Network error|Crashed|Audio playing|Audio muted|Memory usage\b.*|Inactive tab\b.*|Part of (unnamed )?group\b.*|Pinned|Playing in picture-in-picture))+$
+- Network error
+- Audio playing
+- Playing in picture-in-picture
+Brave
+www.  - {0}
+
+# ParentAccountService.cs
+parent-account {0}
+parent-account signed-in
+
+# ParentAccounts.cs
+d MMMM HH:mm
+dddd HH:mm
+child {0}
+new {0}
+
+# PcFacts.cs
+SOFTWARE\Microsoft\Windows NT\CurrentVersion
+CurrentBuildNumber
+CurrentBuild
+ProductName
+Server
+EditionID
+DisplayVersion
+ReleaseId
+Home N
+Home Single Language
+Home China
+Pro
+Pro N
+Pro for Workstations
+Pro Education
+Enterprise LTSC
+Professional
+
+# PcHelpers.cs
+GeForce NOW
+GeForceNOW
+NVIDIA Web Helper
+Node.js
+Cortex
+GlideX
+Unison
+Mobile Connect
+CN=Microsoft Windows Hardware Compatibility Publisher
+WindowsApps\
+AcroCEF
+RdrCEF
+SystemApps
+ImmersiveControlPanel
+
+# PcMaker.cs
+Hewlett-Packard
+HP Inc.
+Hewlett-Packard Company
+Bromium, Inc.
+Bromium UK Limited
+Dell
+Alienware
+Dell Inc
+Dell Technologies Inc.
+Dell USA L.P.
+Lenovo
+Lenovo (Beijing) Limited
+Lenovo (United States) Inc.
+ASUSTeK COMPUTER INC.
+Acer
+Acer Incorporated
+
+# PhoneCrypto.cs
+Not a P-256 public key.
+Not a sealed message.
+WebPush: info\0
+Content-Encoding: aes128gcm\0
+Content-Encoding: nonce\0
+
+# PhoneLinkService.cs
+{0} Blocking carried on.
+
+# PhoneRelay.cs
+The relay answered '{0}'.
+http {0}
+
+# PipeServer.cs
+Bad request
+Choose an app.
+Unknown command
+Say whether to get beta versions.
+HTTP {0}
+Say whether to turn blocking on or off.
+Say whether to send the names of unknown programs.
+No group given.
+Choose allow or block for unsorted apps.
+Say whether to turn the list of websites visited on or off.
+Say whether to keep the words searched for.
+Say whether to block the browsers' own games.
+Say whether to turn safe search on or off.
+Say whether to turn Google without AI answers on or off.
+Say whether to look up unknown websites.
+Say up to when the things to check were seen.
+Say which antivirus.
+Say up to when it was seen.
+Say up to when the changes were seen.
+Say whether to block other browsers.
+Say whether blocked apps can start with the PC.
+Say whether Windows should refuse blocked apps.
+Only FocusCollie's own icon by the clock can say that.
+Only FocusCollie's own icon by the clock can say which websites are open.
+Only FocusCollie's own extension in Firefox can ask this.
+Only FocusCollie's own icon by the clock can do this.
+Say whether to lock or unlock it.
+Say whether the PIN works on the PC.
+Extra time for revision was {0}{1}
+Say whether the homework list is on.
+Say whether it works in homework mode.
+Say whether to turn website rules on or off.
+Choose allow or block for unsorted websites.
+
+# PowerWatch.cs
+*[System[Provider[@Name='User32'] and (EventID=1074 or EventID=1075)]]
+
+# Program.cs
+Local\FocusGuardTray
+
+# ProgramFiles.cs
+SystemManufacturer
+OneDrive
+minute {0}
+
+# ProgramFolderGuard.cs
+SeBackupPrivilege
+{0} changed while being copied
+
+# ProgramGuide.cs
+virtual machine
+remote desktop
+A parent thinks a suggestion is wrong.
+Program: {0}
+Signed by: nobody, or not valid
+What FocusCollie said: {0}
+What it suggested: {0}
+
+# RecoveryCopy.cs
+FocusGuard Recovery
+{0} wasn't copied correctly
+PendingFileRenameOperations
+SYSTEM\CurrentControlSet\Control\Session Manager
+
+# RulesOnFiles.cs
+FilePublisherRule
+Data
+
+# RunningScan.cs
+{0} Your child isn't signed in, so sign in to their account and check again.
+
+# SafeSearch.cs
+ForceGoogleSafeSearch
+ForceYouTubeRestrict
+ForceBingSafeSearch
+if({{0}}[host.toLowerCase().replace(/\.+$/,"")]===1)return"PROXY 127.0.0.1:{1}";
+function FindProxyForURL(url,host){{{0}return"DIRECT"}}
+
+# SchoolSites.cs
+The built-in list of school sites is missing.
+The list of school sites is too big.
+Empty list of school sites.
+Not a list of school sites: '{0}'.
+Too few or too many school sites.
+
+# SecuritySoftware.cs
+Browser\s*(\.exe)?\s*(\||$)|(Secure|Private|Safe) Browser|SafeZone|Safepay|VPN|FortiClient|CCleaner|Recuva|Defraggler|Speccy|\b(Neo|Opera|Chromium|Dragon|IceDragon)\b|(^|\|)\s*(chrome|browser|launcher)\.exe\s*(\||$)
+\Common Files\
+
+# SeenApps.cs
+No program given.
+
+# SentSitesDialog.cs
+d MMM HH:mm
+
+# ServiceRoles.cs
+FocusGuardGuard
+
+# ServiceSetup.cs
+DeleteFlag
+LocalSystem
+Limits which apps and websites can be used, and when.
+FocusGuard Guard
+Keeps the FocusGuard service running.
+"{0}" --role {1}
+DisplayName=
+
+# SessionLauncher.cs
+Started the tray icon in session {0}
+Started FocusGuard.Tray {0} in session {1}
+Could not start the tray icon in session {0}: {1}
+Could not list sessions ({0})
+
+# SetupSignature.cs
+FocusGuard-Setup
+FocusCollie-Setup
+
+# SetupWatch.cs
+Usage: FocusGuard.Service.exe watch-setup [--phone --pin -], with the PIN on standard input
+
+# Signers.cs
+Open Source Developer
+
+# SigningRoots.cs
+The list of certificate authorities is missing.
+
+# SiteCatalog.cs
+MathsWatch
+YouTube
+netflix
+netflix.com
+CrazyGames
+WhatsApp
+instagram
+instagram.com
+TikTok
+
+# SiteListService.cs
+The list {0} is too large.
+The list {0} has shrunk from {1} to {2} websites.
+
+# SiteLists.cs
+streaming
+That isn't a list of websites.
+The list is too short to be right.
+The saved list is damaged.
+var D="
+var A="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",I={};
+for(var i=0;i<64;i++)I[A.charAt(i)]=i;
+function bit(p){var c=Math.floor(p/8),q=Math.floor(c/3)*4,n=(I[D.charAt(q)]<<18)|(I[D.charAt(q+1)]<<12)|(I[D.charAt(q+2)]<<6)|I[D.charAt(q+3)];return((n>>(16-8*(c%3)))>>(p&7))&1}
+function hash(s,x){for(var i=0;i<s.length;i++)x=Math.imul(x^s.charCodeAt(i),16777619)>>>0;x^=x>>>15;x=Math.imul(x,2246822507)>>>0;return(x^(x>>>13))>>>0}
+function listed(s){var a=hash(s,2166136261),b=(hash(s,84696351)|1)>>>0;for(var i=0;i<LOOKS;i++)if(!bit(((a+Math.imul(i,b))>>>0)%M))return false;return true}
+function FindProxyForURL(url,host){
+var p=host.toLowerCase().replace(/\.+$/,"").split("."),i;
+SAFE
+for(i=0;i<p.length;i++)if(Object.prototype.hasOwnProperty.call(O,p.slice(i).join(".")))return"DIRECT";
+for(i=0;i<p.length;i++)if(listed(p.slice(i).join(".")))return"PROXY 127.0.0.1:PORT";
+return"DIRECT"}
+
+# SiteLookService.cs
+User-Agent
+Mozilla/5.0 (Windows NT 10.0; Win64; x64)
+Accept
+Accept-Language
+Rating
+
+# SitePicture.cs
+[...document.querySelectorAll('meta')].filter(m => /^rating$/i.test(m.name || m.httpEquiv)).map(m => m.content.slice(0, 200)).slice(0, 5)
+
+# SitePreview.cs
+FocusGuard\Preview\{0}
+--proxy-server=http://127.0.0.1:{0} --proxy-bypass-list=<-loopback> --force-webrtc-ip-handling-policy=disable_non_proxied_udp
+
+# StartupApps.cs
+Actions
+Command
+Principals
+UserId
+GroupId
+LogonType
+Arguments
+^[A-Z]:\\Program Files\\WindowsApps\\([^\\_]+)_[^\\]*_([^\\_]+)\\
+--processStart(?:AndWait)?[ =]+"?([^"\\/:]+?\.exe)
+TaskId
+Executable
+
+# StartupCheck.cs
+FocusGuard.Tray.exe
+
+# StartupItems.cs
+Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData
+Run
+Run32
+{0}\SOFTWARE\Microsoft\Windows\CurrentVersion\Run
+{0}\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders
+Startup
+StartupFolder
+State
+Store
+SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\{0}
+AppData\Local\Microsoft\Windows\UsrClass.dat
+
+# StartupTasks.cs
+Task
+
+# Store.cs
+{0} and its backup can't be read.
+
+# Theme.cs
+Segoe UI Variable Text
+Segoe UI Variable Display
+Segoe UI Semibold
+Segoe Fluent Icons
+Segoe MDL2 Assets
+
+# TimeLeftWindow.cs
+Speak
+
+# Uninstall.cs
+User|
+Not opened {0}since FocusCollie first saw it, on {1}.
+Not opened {0}for {1} weeks.
+
+# UninstallList.cs
+rom {0}
+Windows lists it as “{0}”, f{1}.
+
+# UnknownPrograms.cs
+ProgramData
+^[a-z]:\\Users\\[^\\]+\\AppData\\
+AppData
+
+# UpdateApplier.cs
+Usage: FocusGuard.Service.exe apply-update <new files folder> <install folder>
+Publisher
+
+# UpdateService.cs
+beta feed
+update feed
+FocusGuard-{0}.zip
+The update has no FocusGuard.Service.exe.
+
+# Updates.cs
+Empty update feed.
+Bad version '{0}'.
+The download must be an https address.
+Bad SHA-256.
+Bad size.
+This isn't a beta version.
+This is a beta version.
+
+# WeekSummary.cs
+{0} week on the PC
+
+# WindowsAccounts.cs
+Parent's account, made with FocusCollie
+
+# Installer.cs
+FocusGuard
+FocusGuardGuard
+FocusGuard Recovery
+FocusGuard Startup Check
+Config
+RemovalAllowed
+Public
+Default
+Default User
+All Users
+SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList
+ProfileImagePath
+UserName
+Image96
+FocusGuard-Setup-{0}
+verify-pin -
+"{0}" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F /Q
+configure --pin -
+--user "{0}"
+--email "{0}"
+--enabled
+--learn
+--send-unknown yes
+--send-unknown no
+--send-sites yes
+--send-sites no
+--harden
+Limits which apps and websites can be used, and when.
+FocusGuard Guard
+Keeps the FocusGuard service running.
+{0} Previous {1}
+Defender
+FocusGuard.Service
+FocusGuard.Tray
+{0} Task {1}.xml
+<Exec><Command>{0}</Command><Arguments>sdset {1} D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)</Arguments></Exec>
+<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+<Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+<Settings>
+<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+<ExecutionTimeLimit>PT1M</ExecutionTimeLimit>
+</Settings>
+<Actions Context="Author">{0}</Actions>
+</Task>
+/Create /TN "{0}" /XML "{1}" /F
+/Run /TN "{0}"
+/Delete /TN "{0}" /F
+sdset {0} D:(A;;CCLCSWRPWPDTLOCRSDRCWDWO;;;SY)(A;;CCLCSWLOCRRC;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)
+/Run /TN "FocusGuard Startup Check"
+delete {0}
+/Delete /TN "FocusGuard Health Check" /F
+Minimal
+Network
+"{0}" /grant *S-1-5-32-544:F
+or
+AppData
+Local
+/End /TN "FocusGuard Startup Check"
+/Delete /TN "FocusGuard Startup Check" /F
+"{0}" /reset /T /C /Q
+"{0}" /reset /C /Q
+\"{0}\" --role {1}
+create {0} binPath= "{1}" start= auto DisplayName= "{2}"
+description {0} "{1}"
+failure {0} reset= 60 actions= restart/1000/restart/1000/restart/1000
+DisplayName
+FocusCollie
+DisplayVersion
+Publisher
+DisplayIcon
+InstallLocation
+UninstallString
+NoModify
+NoRepair
+
+# SetupForm.cs
+FocusCollie needs the parent PIN to {0} it.
+FocusCollie Setup {0}
+Antivirus: {0}
+Making your child
+Asking FocusCollie to pause
+Stopping and removing
+Deleting the program files
+Deleting your settings
+Stopping FocusCollie
+Copying the new version
+Starting FocusCollie again
+Copying FocusCollie
+Creating the settings folder
+Keeping your settings
+Creating the two FocusCollie services
+Starting the tray icon
+Deleting your
+Deleting the program
+
+# SetupUi.cs
+Segoe UI Variable Text
+Segoe UI
+Segoe UI Variable Display
+Segoe UI Semibold
+Segoe Fluent Icons
+Segoe MDL2 Assets
+
+# Watcher.cs
+watch-setup --phone --pin -
+
+# Later
+Extra time for revision was {0}
+closing {0}, try {1}: "{2}"
+})({0}, true)
+})({0}, false)
+{0} ({1} of {2})
+watch-setup --language {0}
+watch-setup --language {0} --phone --pin -

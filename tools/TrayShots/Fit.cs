@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
+using FocusGuard.Core;
 
 namespace TrayShots;
 
@@ -33,6 +34,17 @@ internal static class Fit
         return faults;
 
         void Fault(string what) { faults++; Console.WriteLine($"FAULT {name}: {what}"); }
+    }
+
+    /// <summary>Draws everything in the language of SHOTS_LANGUAGE, such as "de". Each text that stays in English is printed once, as ENGLISH.</summary>
+    public static void SpeakAsAsked()
+    {
+        var language = Environment.GetEnvironmentVariable("SHOTS_LANGUAGE") is { Length: > 0 } asked ? asked : "en";
+        var said = new HashSet<string>();
+        Words.LeftInEnglish = text => { if (said.Add(text)) Console.WriteLine("ENGLISH " + text.Replace("\r\n", " / ").Replace("\n", " / ")); };
+        Words.Use(language);
+        Words.WriteEnglish();
+        Console.WriteLine("Language: " + Words.Language);
     }
 
     /// <summary>

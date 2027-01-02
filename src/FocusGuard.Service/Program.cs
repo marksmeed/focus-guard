@@ -58,6 +58,7 @@ if (role.IsEnforcer && Environment.GetEnvironmentVariable("FOCUSGUARD_TEST_NO_ST
 }
 #endif
 
+Words.WriteEnglish();
 // Without the usual defaults, which read settings from the PC's environment variables: nothing outside FocusGuard should
 // decide how it runs. SafeEventLog sets up the logging.
 var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true, ContentRootPath = AppContext.BaseDirectory });

@@ -27,6 +27,7 @@ internal static class Program
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         var folder = Directory.CreateDirectory(args[0]).FullName;
+        Fit.SpeakAsAsked();
         if (!Fit.RightScaling(args.ElementAtOrDefault(1))) return 1;
         var faults = 0;
         using var form = new SetupForm();
@@ -66,7 +67,7 @@ internal static class Program
         var rows = Enumerable.Range(0, 45).Select(_ => string.Concat(Enumerable.Range(0, 45).Select(_ => random.Next(2)))).ToArray();
         Field<QrBox>("_qr").Show(rows);
         Field<FlatButton>("_showCode").Visible = false;
-        Field<Label>("_codeNote").Text = "The code works once, until 10:45. Whoever scans it can control FocusGuard on this PC.";
+        Field<Label>("_codeNote").Text = "The code works once, until 10:45. Whoever scans it can control FocusCollie on this PC.";
         Shot("setup-phone-code", "Phone");
         Set("_phoneName", "Alexandrina-Maximiliana’s iPhone");
         Shot("setup-phone-connected", "Phone");
@@ -84,7 +85,7 @@ internal static class Program
         Shot("setup-failed", "Finished");
         Set("_failed", false);
         Set("_state", PcState.Installed);
-        Set("_resultText", "FocusGuard is up to date. Your settings are as they were.");
+        Set("_resultText", "FocusCollie is up to date. Your settings are as they were.");
         Shot("setup-again", "Welcome");
         Shot("setup-again-pin", "Pin");
         Shot("setup-again-updating", "Working");

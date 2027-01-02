@@ -51,7 +51,7 @@ public sealed class SharedRulesTests
         {
             "Version", "Enabled", "DefaultGroup", "Learning", "CheckFirst", "UnlistedGroup", "SendUnknown", "SendUnknownFrom", "SendSoon", "SendLeaveOut", "SitesStarted", "AppsStarted", "UtilitiesStarted",
             "AiHelpersStarted", "ProgramsChecked", "DevelopersTold", "EnforcedUsers", "ExemptUserSids", "TimeZoneId", "ParentPin", "ParentLock", "PinOffSince", "HomeworkList", "HardenServices", "AutoUpdate",
-            "BetaUpdates", "AutoSortApps", "UndoneSorts", "SiteHistoryOn", "SearchWordsOn", "SendSites", "BlocksOtherBrowsers", "SiteHistoryTold", "StopStartupApps", "StopAppsOpening", "StopsAppsOpening",
+            "BetaUpdates", "Language", "AutoSortApps", "UndoneSorts", "SiteHistoryOn", "SearchWordsOn", "SendSites", "BlocksOtherBrowsers", "SiteHistoryTold", "StopStartupApps", "StopAppsOpening", "StopsAppsOpening",
             "ParentEmail", "HadPhone", "AuthenticatorSecret", "MemorableWord", "AntivirusWithPassword", "PinReset", "ParentAccount", "EmailChangedAt", "WordChangedAt", "FirstPhoneRemovedAt",
         };
         var all = typeof(LimiterConfig).GetProperties().Select(p => p.Name).Where(n => n != "EqualityContract").ToHashSet();

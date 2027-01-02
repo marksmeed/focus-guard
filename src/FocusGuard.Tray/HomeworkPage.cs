@@ -31,6 +31,7 @@ internal sealed class HomeworkPage : UserControl
     private View _view = View.Times;
     private StatusInfo? _last;
     private bool _dirty;
+    public bool HasUnsaved => _dirty;
 
     private readonly FlatButton _start = new("Start now…") { Anchor = AnchorStyles.Right | AnchorStyles.Top };
 
@@ -57,6 +58,7 @@ internal sealed class HomeworkPage : UserControl
             _pills.Add(pill);
             pills.Controls.Add(pill);
         }
+        pills.SizeChanged += (_, _) => Tray.ParentForm.FilterPill.Fit(_pills, pills.Width);
         _search.Location = PxPoint(16, 10);
         _search.Box.TextChanged += (_, _) => Fill();
         var searchRow = new Panel { Dock = DockStyle.Top, Height = _search.Height + Px(20), BackColor = Theme.CardBg };
@@ -240,7 +242,7 @@ internal sealed class HomeworkPage : UserControl
 }
 
 /// <summary>Rows with a name, what kind of thing it is, and a button to add it to homework mode or take it out. Groups have a tick instead, and stay on the list without it.</summary>
-internal sealed class HomeworkList : Control
+internal sealed class HomeworkList : DrawnControl
 {
     private readonly VScrollBar _scroll = new() { Dock = DockStyle.Right };
     private List<HomeworkItem> _items = new();

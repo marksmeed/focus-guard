@@ -373,7 +373,6 @@ form select{width:100%;font:inherit;padding:12px;border:1px solid #B8C4C3;border
 .languages>div a{display:block;padding:10px 14px;border-radius:8px;color:var(--text);text-decoration:none}
 .languages>div a:hover{background:var(--bg)}
 .languages>div a[aria-current]{background:var(--accent-light);font-weight:600}
-.in-english{max-width:27rem;margin:14px 0 0;font-size:1rem}
 .nav a,.nav .btn{white-space:nowrap}
 html:not([lang=en-GB]) .nav{gap:16px}html:not([lang=en-GB]) .nav a{font-size:1rem}
 html:not([lang=en-GB]) .hero h1{white-space:normal;font-size:clamp(1.95rem,3.9vw,3.1rem)}

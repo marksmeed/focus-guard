@@ -32,7 +32,9 @@ internal sealed class AppList : UserControl
     /// <summary>With two lines for what the program does.</summary>
     private static readonly int TallRow = Px(64);
     internal static readonly int CheckSize = Px(18);
-    private static readonly int PillWidth = Px(170);
+    // Wide enough for the longest one in this language.
+    private readonly int PillWidth = new[] { "Suggested: Always allowed", $"Suggested: {Words.Tr("Utilities")}" }
+        .Max(text => Math.Max(Px(170), TextRenderer.MeasureText(text, Theme.Hint, Size.Empty, TextFormatFlags.NoPadding).Width + Px(24)));
     private static readonly int MenuWidth = Px(40);
 
     private int RowHeight => Explain == NewKind.Suggested ? TallRow : PlainRow;
@@ -457,12 +459,12 @@ internal sealed class AppList : UserControl
             var name = NameOf(app);
             var isGame = app.GroupId == "games";
             if (SiteListGroups.FromId(app.Path) is not null) isGame = false;
-            var tagW = isGame ? Px(48) : 0;
+            var tagW = isGame ? Theme.PillWidth("Game", Theme.Hint) + Px(6) : 0;
             var nameW = Math.Min(textW - tagW, TextRenderer.MeasureText(g, name, Theme.BodyBold, Size.Empty, TextFormatFlags.NoPrefix).Width + 2);
             TextRenderer.DrawText(g, name, Theme.BodyBold, new Rectangle(textX, row.Y + Px(5), Math.Max(Px(20), nameW), Px(22)), Theme.Text,
                 TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             if (isGame)
-                Theme.DrawPill(g, new Rectangle(textX + nameW + Px(6), row.Y + Px(9), Px(42), Px(18)), Theme.TextSecondary, Theme.NeutralBg, "Game", Theme.Hint);
+                Theme.DrawPill(g, new Rectangle(textX + nameW + Px(6), row.Y + Px(9), tagW - Px(6), Px(18)), Theme.TextSecondary, Theme.NeutralBg, "Game", Theme.Hint);
             var look = LookBounds(row, app);
             if (look.Width > 0) TextRenderer.DrawText(g, LookText, Theme.Hint, look, Theme.Accent, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPrefix);
             TextRenderer.DrawText(g, SubFor(app), Theme.Hint, new Rectangle(textX, row.Y + Px(27), look.Width > 0 ? look.X - textX : textW, row.Height - Px(32)), Theme.TextSecondary,
@@ -517,7 +519,7 @@ internal sealed class AppList : UserControl
 }
 
 /// <summary>The "Select all" row above the apps list, lined up with the rows' tick boxes.</summary>
-internal sealed class SelectAllHeader : Control
+internal sealed class SelectAllHeader : DrawnControl
 {
     private readonly AppList _list;
 

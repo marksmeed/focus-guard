@@ -16,6 +16,9 @@ internal static class Program
         using var mutex = new Mutex(true, @"Local\FocusGuardTray", out var first);
         if (!first) return;
 
+        // Until the service says what the parent chose.
+        Core.Words.Use(Core.Words.Choose(null, System.Globalization.CultureInfo.CurrentUICulture));
+        Core.Words.WriteEnglish();
         ApplicationConfiguration.Initialize();
         Application.Run(new TrayContext());
     }

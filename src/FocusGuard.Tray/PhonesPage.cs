@@ -24,6 +24,7 @@ internal sealed class PhonesPage : UserControl
     private readonly FlatButton _stopSharing = new("Stop sharing", FlatButton.Kind.Danger) { Anchor = AnchorStyles.Right };
     private List<string> _sharedWith = new();
     private PhoneOffer? _offer;
+    private Action? _fit;
     private List<PhoneSummary>? _phones;
 
     public PhonesPage(Func<IpcRequest, Task<IpcResponse>> ask, Action<bool, string?> say)
@@ -76,6 +77,12 @@ internal sealed class PhonesPage : UserControl
         _layout.Controls.Add(listCard, 0, 2);
         _layout.Controls.Add(_shareCard, 0, 3);
         Controls.Add(_layout);
+        _fit = () =>
+        {
+            Fit(1, text, connectCard, _offer is null ? 160 : 290);
+            if (_layout.RowStyles[3].Height > 0) Fit(3, shareWords, _shareCard, 118);
+        };
+        Resize += (_, _) => _fit();
 
         _connect.Click += async (_, _) => await ConnectAsync();
         _stopSharing.Click += async (_, _) => await StopSharingAsync();
@@ -110,6 +117,15 @@ internal sealed class PhonesPage : UserControl
         _stopSharing.Visible = with.Count > 0;
         _shareCard.Visible = shown;
         _layout.RowStyles[3].Height = shown ? LogicalToDeviceUnits(118) : 0;
+        _fit?.Invoke();
+    }
+
+    /// <summary>Makes a card taller when its words need more lines than usual, as they can in a narrow window or another language.</summary>
+    private void Fit(int row, FlowLayoutPanel words, Card card, int usual)
+    {
+        var needed = words.Controls.Cast<Control>().Where(c => c.Visible).Sum(c => c.GetPreferredSize(c.MaximumSize).Height + c.Margin.Vertical);
+        var height = Math.Max(LogicalToDeviceUnits(usual), needed + words.Margin.Vertical + card.Padding.Vertical + card.Margin.Vertical + Px(2));
+        if (_layout.RowStyles.Count > row && Math.Abs(_layout.RowStyles[row].Height - height) > 0.5f) _layout.RowStyles[row].Height = height;
     }
 
     private static string Names(List<string> names) => names.Count switch
@@ -161,6 +177,7 @@ internal sealed class PhonesPage : UserControl
         _steps.Text = "1.  Open the phone's camera and point it at the code.\n2.  Tap the focusguard.uk link.\n3.  Follow the steps on the phone. On iPhone, you add FocusCollie to the Home Screen, then scan the code again from there.";
         _expires.Text = $"The code works once, until {offer.Expires.LocalDateTime:HH:mm}. Whoever scans it can control this PC.";
         _connect.Text = "New code";
+        _fit?.Invoke();
     }
 
     private void ShowPhones(List<PhoneSummary> phones)
@@ -207,7 +224,7 @@ internal sealed class PhonesPage : UserControl
     }
 
     /// <summary>A QR code with the white border scanners need, drawn on whole pixels so it stays sharp.</summary>
-    internal sealed class QrBox : Control
+    internal sealed class QrBox : DrawnControl
     {
         private const int Border = 4;
         private List<System.Collections.BitArray>? _modules;

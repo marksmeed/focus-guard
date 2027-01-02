@@ -18,7 +18,7 @@ internal sealed class AppsPage : UserControl
     private readonly SearchBox _search = new() { Width = Px(260) };
     private readonly Dictionary<View, ParentForm.FilterPill> _pills = new();
     private readonly FlowLayoutPanel _pillFlow = new() { BackColor = Theme.WindowBg, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty };
-    private readonly GroupPicker _groups = new() { Width = Px(150) };
+    private readonly GroupPicker _groups = new();
     private readonly RulesStrip _rules = new("Rules for apps");
     private readonly LineTab _suggested = new("Suggestions") { Selected = true };
     private readonly LineTab _noSuggestion = new("No suggestion");
@@ -125,6 +125,7 @@ internal sealed class AppsPage : UserControl
         _listCard.Controls.Add(_list);
         _listCard.Controls.Add(_needed);
         _listCard.Controls.Add(_selectAll); // Docked above the list (added after the Fill control so it docks first).
+        _listCard.SizeChanged += (_, _) => FitNeeded();
         lists.Controls.Add(_listCard);
         lists.Controls.Add(_uninstall);
         _uninstall.Chosen += (_, offer) => UninstallWanted?.Invoke(this, offer);
@@ -154,7 +155,7 @@ internal sealed class AppsPage : UserControl
             _rows.Controls.Add(control, 0, _rows.RowStyles.Count - 1); // Named, because a hidden control would let the next one take its row.
         }
         Controls.Add(_rows);
-        Resize += (_, _) => { PlaceFilters(); ShowBars(); };
+        Resize += (_, _) => { PlaceFilters(); FitNeeded(); ShowBars(); };
         Fill();
     }
 
@@ -370,8 +371,10 @@ internal sealed class AppsPage : UserControl
         if (_needed.Visible)
         {
             var link = _showNeeded ? "Hide the programs this PC needs" : needed.Count == 1 ? "Show 1 program this PC needs" : $"Show {needed.Count} programs this PC needs";
-            _needed.Text = link + "  Never closed, so there’s nothing to choose.";
+            link = Words.Tr(link); // The same words as are shown, for how long the link is.
+            _needed.Text = link + "  " + Words.Tr("Never closed, so there’s nothing to choose.");
             _needed.LinkArea = new LinkArea(0, link.Length);
+            FitNeeded();
         }
         // Someone who looks for one by name is told that it is fine.
         var fixedApps = _showNeeded || term.Length > 0 ? needed.Where(a => Matches(a, term)).ToList() : new();
@@ -388,6 +391,10 @@ internal sealed class AppsPage : UserControl
         SetRow(TabsRow, unsorted ? LogicalToDeviceUnits(42) : 0);
         ShowBars();
     }
+
+    /// <summary>One line, or two where the words are too long for the width.</summary>
+    private void FitNeeded() => _needed.Height = Math.Max(Px(34),
+        TextRenderer.MeasureText(_needed.Text, _needed.Font, new Size(Math.Max(Px(100), _needed.Width - _needed.Padding.Horizontal - Px(26)), 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + Px(8));
 
     private string? EmptyText(string term)
     {
@@ -515,8 +522,7 @@ internal sealed class AppsPage : UserControl
     private void PlaceFilters()
     {
         if (Width < Px(50)) return;
-        var tight = _pills.Values.Sum(p => p.FullWidth) + _groups.Width > Width;
-        foreach (var pill in _pills.Values) pill.Tight = tight;
+        Tray.ParentForm.FilterPill.Fit(_pills.Values, Width, _groups.Width);
         _pillFlow.Location = PxPoint(0, 6);
         var fits = _pillFlow.Width + _groups.Width <= Width;
         _groups.Location = fits ? new Point(Width - _groups.Width, LogicalToDeviceUnits(6)) : new Point(0, LogicalToDeviceUnits(46));
@@ -597,17 +603,18 @@ internal sealed class StepBar : Card
     private readonly FlatButton _other = new("Start blocking", FlatButton.Kind.Secondary) { Anchor = AnchorStyles.Right, Visible = false };
     private Func<Task>? _onMain, _onOther;
     private bool _hasMain, _hasOther;
+    private readonly TableLayoutPanel _grid = new() { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 2, BackColor = Theme.CardBg, Margin = Padding.Empty };
 
     public StepBar()
     {
         Padding = PxPad(16, 8, 12, 8);
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 2, BackColor = Theme.CardBg, Margin = Padding.Empty };
+        var grid = _grid;
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, Px(22)));
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        foreach (var label in new[] { _title, _text })
+        foreach (var label in new System.Windows.Forms.Label[] { _title, _text })
         {
             label.AutoSize = false;
             label.Dock = DockStyle.Fill;
@@ -630,6 +637,7 @@ internal sealed class StepBar : Card
     public void Say(string title, string text, string? link = null)
     {
         _title.Text = title;
+        (text, link) = (Words.Tr(text), link is null ? null : Words.Tr(link)); // The same words as are shown, for where the link is.
         var all = link is null ? text : $"{text} {link}";
         if (_text.Text == all) return;
         _text.Text = all;
@@ -651,12 +659,14 @@ internal sealed class StepBar : Card
     {
         var buttons = (_hasMain ? _main.Width + Px(6) : 0) + (_hasOther ? _other.Width + Px(6) : 0);
         var room = Math.Max(Px(80), width - Padding.Horizontal - buttons - Px(12));
-        return Math.Max(Px(62), Padding.Vertical + Px(22) + TextRenderer.MeasureText(_text.Text, _text.Font, new Size(room, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + Px(6));
+        var title = Math.Max(Px(22), TextRenderer.MeasureText(_title.Text, _title.Font, new Size(room, 0), TextFormatFlags.WordBreak).Height + Px(1));
+        if (_grid.RowStyles[0].Height != title) _grid.RowStyles[0].Height = title;
+        return Math.Max(Px(62), Padding.Vertical + title + TextRenderer.MeasureText(_text.Text, _text.Font, new Size(room, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + Px(6));
     }
 }
 
 /// <summary>A word with a line under it when chosen, to switch between two lists.</summary>
-internal sealed class LineTab : Control
+internal sealed class LineTab : DrawnControl
 {
     private bool _selected;
 
@@ -692,7 +702,7 @@ internal sealed class LineTab : Control
 }
 
 /// <summary>Shows only one kind of app, such as Games. One box however many groups a parent makes.</summary>
-internal sealed class GroupPicker : Control
+internal sealed class GroupPicker : DrawnControl
 {
     private const string All = "All groups";
     private List<AppGroup> _groups = new();
@@ -704,7 +714,7 @@ internal sealed class GroupPicker : Control
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
         Font = Theme.Body;
-        Height = Px(32);
+        Size = new Size(Math.Max(Px(150), TextRenderer.MeasureText(All, Font).Width + Px(42)), Px(32));
         Cursor = Cursors.Hand;
         AccessibleRole = AccessibleRole.ComboBox;
         TabStop = true;

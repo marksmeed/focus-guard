@@ -49,7 +49,7 @@ internal sealed class RulesStrip : Card
     }
 
     /// <summary>Text on one line, cut short with "…" where it doesn't fit. A Label would wrap it onto a second line.</summary>
-    private sealed class OneLine : Control
+    private sealed class OneLine : DrawnControl
     {
         public OneLine()
         {

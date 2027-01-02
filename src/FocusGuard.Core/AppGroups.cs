@@ -80,7 +80,9 @@ public static class AppGroups
         var name = group.Name.Trim();
         if (name.Length == 0) throw new ArgumentException("Give the group a name.");
         if (name.Length > 40) throw new ArgumentException("Keep the name under 40 letters.");
-        if (config.Groups.Any(g => g.Id != group.Id && string.Equals(g.Name, name, StringComparison.CurrentCultureIgnoreCase)))
+        var renamed = config.Groups.FirstOrDefault(g => g.Id == group.Id)?.Name != name;
+        // The first groups have English names here, and are shown in the language of this PC: a second "Jeux" can't be told from Games.
+        if (config.Groups.Any(g => g.Id != group.Id && (string.Equals(g.Name, name, StringComparison.CurrentCultureIgnoreCase) || renamed && string.Equals(Words.Tr(g.Name), name, StringComparison.CurrentCultureIgnoreCase))))
             throw new ArgumentException("There is already a group with that name.");
         if (group.Schedule.Any(w => w.Days.Count == 0)) throw new ArgumentException("Each time needs at least one day.");
         if (group.DailyLimitMinutes is < 0 or > 24 * 60 || group.WeekendLimitMinutes is < 0 or > 24 * 60)

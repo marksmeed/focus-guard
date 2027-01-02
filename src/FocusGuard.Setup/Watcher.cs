@@ -35,7 +35,7 @@ internal sealed class Watcher : IDisposable
     /// <param name="pin">Only for a code to connect a phone. Null when only listening.</param>
     public bool Start(string? pin)
     {
-        _process.StartInfo = new ProcessStartInfo(Path.Combine(Installer.InstallDir, "FocusGuard.Service.exe"), "watch-setup" + (pin is null ? "" : " --phone --pin -"))
+        _process.StartInfo = new ProcessStartInfo(Path.Combine(Installer.InstallDir, "FocusGuard.Service.exe"), "watch-setup --language " + Core.Words.Language + (pin is null ? "" : " --phone --pin -"))
         {
             CreateNoWindow = true, UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, StandardOutputEncoding = Encoding.UTF8,
         };

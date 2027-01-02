@@ -21,7 +21,7 @@ internal sealed class ParentForm : ChromeForm
     private readonly Panel _content = new() { Dock = DockStyle.Fill, BackColor = Theme.WindowBg, Padding = PxPad(24, 0, 24, 8) };
     private readonly DonateBar _donateBar = new() { Visible = false };
     private readonly Panel _contentHost = new() { Dock = DockStyle.Fill, BackColor = Theme.WindowBg };
-    private readonly Label _toast = new() { Dock = DockStyle.Bottom, Height = Px(26), TextAlign = ContentAlignment.MiddleLeft, Font = Theme.Body, BackColor = Theme.WindowBg };
+    private readonly Label _toast = new() { UseMnemonic = false, Dock = DockStyle.Bottom, Height = Px(26), TextAlign = ContentAlignment.MiddleLeft, Font = Theme.Body, BackColor = Theme.WindowBg };
     private readonly System.Windows.Forms.Timer _toastTimer = new() { Interval = 6000 };
     private readonly List<NavItem> _nav = new();
     private Panel? _navPanel;
@@ -66,11 +66,12 @@ internal sealed class ParentForm : ChromeForm
     {
         if (_todayGrid is null) return;
         _todayGames.Visible = _todayGames.Text.Length > 0;
-        _todayAsked.Visible = true;
+        _todayAsked.Visible = _todayClosed.Visible = true;
         int Needed() => _todayGrid.Controls.Cast<Control>().Where(c => c.Visible)
             .Sum(c => c.GetPreferredSize(Size.Empty).Width + c.Margin.Horizontal) + _todayGrid.Padding.Horizontal + Px(8);
         if (Needed() > _todayGrid.ClientSize.Width) _todayGames.Visible = false;
         if (Needed() > _todayGrid.ClientSize.Width) _todayAsked.Visible = false;
+        if (Needed() > _todayGrid.ClientSize.Width) _todayClosed.Visible = false;
     }
     private readonly ToggleSwitch _toggle = new();
     private readonly FlatButton _endNow = new("End now", FlatButton.Kind.Secondary);
@@ -330,7 +331,7 @@ internal sealed class ParentForm : ChromeForm
                      ("apps", Theme.Glyph.Apps, "Apps"),
                      ("websites", Theme.Glyph.Globe, "Websites"),
                      ("", "", "Times"),
-                     ("schedule", Theme.Glyph.Calendar, GroupTimes), ("sitetime", Theme.Glyph.Hourglass, "Website limits"), ("pctime", Theme.Glyph.Clock, PcHours.Name),
+                     ("schedule", Theme.Glyph.Calendar, "Group times||menu"), ("sitetime", Theme.Glyph.Hourglass, "Website limits"), ("pctime", Theme.Glyph.Clock, "Account hours||menu"),
                      ("homework", Theme.Glyph.Book, "Homework"), ("holidays", Theme.Glyph.Party, "Holidays"), ("rewards", Theme.Glyph.Star, "Rewards"),
                      ("", "", "Set up"),
                      ("phones", Theme.Glyph.Phone, "Phones"),
@@ -340,7 +341,7 @@ internal sealed class ParentForm : ChromeForm
         {
             if (key.Length == 0)
             {
-                var heading = new Label { Text = text.ToUpperInvariant(), AutoSize = false, Width = Px(180), Font = Theme.Hint, ForeColor = Theme.AccentLight, BackColor = Theme.Accent, TextAlign = ContentAlignment.BottomLeft, Padding = PxPad(14, 0, 0, 2) };
+                var heading = new Label { Text = Core.Words.Tr(text).ToUpper(Core.Words.CultureOf(Core.Words.Language)), AutoSize = false, Width = Px(180), Font = Theme.Hint, ForeColor = Theme.AccentLight, BackColor = Theme.Accent, TextAlign = ContentAlignment.BottomLeft, Padding = PxPad(14, 0, 0, 2) };
                 headings.Add(heading);
                 list.Controls.Add(heading);
                 continue;
@@ -572,9 +573,9 @@ internal sealed class ParentForm : ChromeForm
         var forLabel = Theme.Label("For how long:", Theme.Body, Theme.TextSecondary);
         forLabel.Location = PxPoint(4, 20);
         durationRow.Controls.Add(forLabel);
-        _duration.Location = PxPoint(110, 12);
+        _duration.Location = new Point(Math.Max(Px(110), forLabel.Left + forLabel.PreferredWidth + Px(8)), Px(12));
         // Fill the rest of the row so the last choice is never cut off.
-        durationRow.Resize += (_, _) => _duration.Width = Math.Max(Px(300), durationRow.ClientSize.Width - Px(114));
+        durationRow.Resize += (_, _) => _duration.Width = Math.Max(Px(300), durationRow.ClientSize.Width - _duration.Left - Px(4));
         durationRow.Controls.Add(_duration);
         _duration.SelectionChanged += (_, _) => UpdateStartButton();
         var startRow = new Panel { Dock = DockStyle.Top, Height = Px(48), BackColor = Theme.CardBg, Padding = PxPad(0, 8, 0, 0) };
@@ -1542,7 +1543,23 @@ internal sealed class ParentForm : ChromeForm
         noticeGrid.Controls.Add(_closingNotice, 1, 0);
         noticeCard.Controls.Add(noticeGrid);
 
-        var page = Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (appsCard, SizeType.Absolute, Px(116)), (noticeCard, SizeType.Absolute, Px(116)),
+        var languageCard = new Card { Padding = PxPad(16, 12, 16, 12), Margin = PxPad(0, 0, 0, 12) };
+        var languageGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
+        languageGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        languageGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var languageText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
+        languageText.Controls.Add(Theme.Label("Language", Theme.CardTitle));
+        var languageHint = Theme.Label("What you and your child see on this PC. Your phone has its own choice.", Theme.Body, Theme.TextSecondary);
+        languageHint.MaximumSize = PxSize(400, 0);
+        languageText.Controls.Add(languageHint);
+        _language.Items.Add("Same as Windows");
+        foreach (var (_, name) in Core.Words.Languages) _language.Items.Add(name);
+        _language.SelectionChangeCommitted += async (_, _) => await ChooseLanguageAsync();
+        languageGrid.Controls.Add(languageText, 0, 0);
+        languageGrid.Controls.Add(_language, 1, 0);
+        languageCard.Controls.Add(languageGrid);
+
+        var page = Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (languageCard, SizeType.Absolute, Px(92)), (appsCard, SizeType.Absolute, Px(116)), (noticeCard, SizeType.Absolute, Px(116)),
             (pinCard, SizeType.Absolute, Px(92)), (_virusCard, SizeType.Absolute, 0), (emailCard, SizeType.Absolute, Px(92)), (authCard, SizeType.Absolute, Px(104)), (wordCard, SizeType.Absolute, Px(104)), (accountCard, SizeType.Absolute, Px(116)), (sendCard, SizeType.Absolute, Px(142)), (sitesCard, SizeType.Absolute, Px(172)), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
@@ -1557,27 +1574,37 @@ internal sealed class ParentForm : ChromeForm
     /// </summary>
     /// <param name="height">How tall the page is at 100% scaling.</param>
     /// <returns>To call after giving a card's row a new height.</returns>
-    private static Action<RowStyle> KeepWordsWhole(TableLayoutPanel page, Func<int> height)
+    internal static Action<RowStyle> KeepWordsWhole(TableLayoutPanel page, Func<int> height)
     {
         var added = new Dictionary<RowStyle, int>();
         void Fit()
         {
+            var changed = new List<Control>();
             foreach (var card in page.Controls.OfType<Card>())
             {
                 var row = page.RowStyles[page.GetRow(card)];
                 if (row.SizeType != SizeType.Absolute || row.Height == 0 || Words(card) is not { } words) continue;
                 // Not its Height, which can be far too much before the page is first laid out, and the page would stay that long.
                 var usual = (int)row.Height - added.GetValueOrDefault(row);
-                var more = Math.Max(0, words.PreferredSize.Height + words.Margin.Top + card.Padding.Vertical + card.Margin.Vertical - usual);
-                if ((int)row.Height != usual + more) PlaceAgain(page);
+                var more = Math.Max(0, Tall(words) + words.Margin.Vertical + card.Padding.Vertical + card.Margin.Vertical - usual);
+                if ((int)row.Height != usual + more) { PlaceAgain(page); changed.Add(words); }
                 (added[row], row.Height) = (more, usual + more);
             }
+            // The words stay where they were for the old height otherwise.
+            if (changed.Count > 0 && page.IsHandleCreated) page.BeginInvoke(() => { foreach (var words in changed) words.Parent?.PerformLayout(); });
             page.AutoScrollMinSize = new Size(0, Px(height()) + added.Where(a => a.Key.Height > 0).Sum(a => a.Value));
         }
         foreach (var card in page.Controls.OfType<Card>())
             if (Words(card) is { } words) words.SizeChanged += (_, _) => Fit();
         Fit();
         return row => { added.Remove(row); Fit(); };
+
+        // In the room beside the button, which can be less than the words would like.
+        static int Tall(Control words)
+        {
+            var room = ((TableLayoutPanel)words.Parent!).GetColumnWidths()[0] - words.Margin.Horizontal;
+            return Math.Max(words.PreferredSize.Height, room < Px(200) ? 0 : words.GetPreferredSize(new Size(room, 0)).Height);
+        }
 
         // The words at a card's left, beside its button or switch.
         static Control? Words(Card card) => card.Controls.OfType<TableLayoutPanel>().FirstOrDefault()?.GetControlFromPosition(0, 0) as FlowLayoutPanel;
@@ -1709,7 +1736,7 @@ internal sealed class ParentForm : ChromeForm
         var upGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3, AutoSize = true, BackColor = Theme.CardBg, Margin = Padding.Empty };
         upGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         upGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        var upText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
+        var upText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
         upText.Controls.Add(Theme.Label("Updates", Theme.CardTitle));
         upText.Controls.Add(_updateStatus);
         upText.Controls.Add(_updateBar);
@@ -1844,6 +1871,16 @@ internal sealed class ParentForm : ChromeForm
             _listsNote.MaximumSize = _selfNote.MaximumSize = line;
             foreach (var l in privacyText.Controls.OfType<Label>().Skip(1)) l.MaximumSize = line;
             credits.MaximumSize = new Size(Math.Min(Px(610), wide - Px(8)), 0);
+            rows.Height = Tall(wide);
+            rows.ResumeLayout(true);
+            // A card can still have its size from the words before, and then the last lines don't fit.
+            foreach (Control row in rows.Controls) row.PerformLayout();
+            if (Tall(wide) is var tall && tall == rows.Height && rows.Controls.Cast<Control>().All(row => row.Bottom <= tall)) return;
+            rows.Height = tall;
+            rows.PerformLayout();
+        }
+        int Tall(int wide)
+        {
             var tall = Px(12);
             foreach (Control row in rows.Controls)
             {
@@ -1851,8 +1888,7 @@ internal sealed class ParentForm : ChromeForm
                 tall += style.SizeType == SizeType.Absolute ? (int)style.Height
                     : row.GetPreferredSize(new Size(wide - row.Margin.Horizontal, 0)).Height + row.Margin.Vertical;
             }
-            rows.Height = tall;
-            rows.ResumeLayout(true);
+            return tall;
         }
         page.SizeChanged += (_, _) => Fit();
         _fitAbout = Fit;
@@ -1997,7 +2033,7 @@ internal sealed class ParentForm : ChromeForm
     // ---------- Antivirus ----------
 
     /// <summary>The Settings page without the antivirus card, and that card, which is only there when there is an antivirus.</summary>
-    private const int SettingsHeight = 1156, AntivirusHeight = 124;
+    private const int SettingsHeight = 1248, AntivirusHeight = 124;
 
     private readonly Card _virusCard = new() { Padding = PxPad(16, 12, 16, 12), Margin = PxPad(0, 0, 0, 12) };
     private readonly Label _virusTitle = Theme.Label("", Theme.CardTitle), _virusTodo = Theme.Label("", Theme.Body, Theme.Stop), _virusStatus = Theme.Label("", Theme.Body, Theme.TextSecondary);
@@ -2205,6 +2241,7 @@ internal sealed class ParentForm : ChromeForm
         _allowUnlisted.Checked = status.DefaultGroup == Group.Always;
         _autoSort.Checked = status.AutoSortApps;
         ShowClosingNotice(status);
+        ShowLanguage(status);
         _historyOn.Checked = status.SiteHistoryOn;
         _searchesOn.Checked = status.SearchWordsOn;
         _searchesOn.Enabled = status.SiteHistoryOn;
@@ -2425,7 +2462,7 @@ internal sealed class ParentForm : ChromeForm
 
     private void LoadGroup(AppGroup group)
     {
-        if (!_groupName.Focused) _groupName.Text = group.Name;
+        if (!_groupName.Focused) _groupName.Text = Core.Words.Tr(group.Name);
         ShowTimes(group);
         UpdateGroupSummary();
     }
@@ -2564,7 +2601,7 @@ internal sealed class ParentForm : ChromeForm
         _idle.Reset();
         var changed = group with
         {
-            Name = _groupName.Text.Trim(),
+            Name = _groupName.Text.Trim() is var name && name == Core.Words.Tr(group.Name) ? group.Name : name, // "Games" stays "Games" in every language.
             Schedule = _grid.GetWindows(),
             DailyLimitMinutes = ChosenLimit(_limit),
             WeekendLimitMinutes = _weekendLimit.SelectedValue is int w && w != SameAsSchoolDays ? Math.Max(w, 0) : null,
@@ -2877,7 +2914,7 @@ internal sealed class ParentForm : ChromeForm
         int Count(ActivityType t) => today.Count(a => a.Kind == t);
         _activitySummary.Text = today.Count == 0
             ? "Nothing yet today. Kept on this PC for 30 days."
-            : $"Today: {Count(ActivityType.Blocked)} closed · {Count(ActivityType.Asked)} asked for more time · {Count(ActivityType.Allowed)} allowed · {Count(ActivityType.Declined)} declined{(Count(ActivityType.LimitReached) > 0 ? $" · {Count(ActivityType.LimitReached)} daily limit reached" : "")}. Kept on this PC for 30 days.";
+            : $"Today: {Count(ActivityType.Blocked)} closed · {Count(ActivityType.Asked)} request{(Count(ActivityType.Asked) == 1 ? "" : "s")} for more time · {Count(ActivityType.Allowed)} allowed · {Count(ActivityType.Declined)} declined{(Count(ActivityType.LimitReached) > 0 ? $" · {Count(ActivityType.LimitReached)} daily limit reached" : "")}. Kept on this PC for 30 days.";
     }
 
     /// <summary>What to say after the running programs were checked.</summary>
@@ -2888,6 +2925,35 @@ internal sealed class ParentForm : ChromeForm
         1 => " 1 unknown program was left open. Sort it under Unsorted on the Apps page.",
         _ => $" {count} unknown programs were left open. Sort them under Unsorted on the Apps page.",
     };
+
+    private readonly ComboBox _language = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = Px(190), Font = Theme.Body, Anchor = AnchorStyles.Right, AccessibleName = "Language" };
+
+    /// <summary>The parent chose another language, so the panel has to be made again: its words are put in when it is made.</summary>
+    public event EventHandler<StatusInfo>? LanguageChosen;
+    /// <summary>The PIN this was opened with, to open it again in another language.</summary>
+    internal string OpenedWith => _pin;
+    internal string Page => _page;
+    internal void OpenPage(string page) => ShowPage(page);
+    internal bool HasUnsaved => _groupDirty || _homeworkPage.HasUnsaved || _pcTime.HasUnsaved || _rewards.HasUnsaved;
+
+    private void ShowLanguage(StatusInfo status)
+    {
+        if (!_language.DroppedDown) _language.SelectedIndex = Core.Words.Languages.ToList().FindIndex(l => l.Key == status.Language) + 1;
+    }
+
+    private async Task ChooseLanguageAsync()
+    {
+        var chosen = _language.SelectedIndex <= 0 ? null : Core.Words.Languages[_language.SelectedIndex - 1].Key;
+        if (_last is not { } status || chosen == status.Language) return;
+        if (HasUnsaved)
+        {
+            ShowLanguage(status);
+            ShowMessage(false, _groupDirty ? "You changed the times of a group and haven’t saved them. Save them first." : "You have changes that aren’t saved yet. Save them first.");
+            return;
+        }
+        if (await SendAsync(new IpcRequest { Command = IpcCommands.SetLanguage, Language = chosen }, "The language is changed.")) LanguageChosen?.Invoke(this, _last!);
+        else ShowLanguage(_last!);
+    }
 
     private void ShowClosingNotice(StatusInfo status) => _closingNotice.Select(ClosingNotice.Choices.ToList().IndexOf(status.ClosingNotice));
 
@@ -2915,7 +2981,7 @@ internal sealed class ParentForm : ChromeForm
 
     // ---------- Small controls used only here ----------
 
-    private sealed class NavItem : Control
+    private sealed class NavItem : DrawnControl
     {
         private bool _selected;
         private int _badge;
@@ -2956,11 +3022,12 @@ internal sealed class ParentForm : ChromeForm
             // Room for the badge only when there is one; a label too long for one line wraps onto two rather than being cut.
             var badgeSize = Px(22);
             var textWidth = Width - (_badge > 0 ? Px(64) + badgeSize : Px(52));
-            // Beside a badge a long label isn't bold, and is a little smaller if that keeps it on one line.
+            // A long label isn't bold, and is a little smaller if that keeps it on one line.
             using var bold = new Font(Theme.Nav, FontStyle.Bold);
             using var smaller = new Font(Theme.Nav.FontFamily, Theme.Nav.SizeInPoints * 0.92f);
+            using var smallest = new Font(Theme.Nav.FontFamily, Theme.Nav.SizeInPoints * 0.84f);
             bool Fits(Font f) => TextRenderer.MeasureText(g, Text, f, Size.Empty, TextFormatFlags.NoPadding).Width <= textWidth;
-            var font = _selected && Fits(bold) ? bold : _badge > 0 && !Fits(Theme.Nav) && Fits(smaller) ? smaller : Theme.Nav;
+            var font = _selected && Fits(bold) ? bold : Fits(Theme.Nav) ? Theme.Nav : Fits(smaller) ? smaller : Fits(smallest) ? smallest : Theme.Nav;
             var flags = TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.NoPadding;
             var size = TextRenderer.MeasureText(g, Text, font, new Size(textWidth, Height), flags);
             var top = Math.Max(0, (Height - size.Height) / 2);
@@ -2977,7 +3044,7 @@ internal sealed class ParentForm : ChromeForm
         }
     }
 
-    private sealed class Tile : Control
+    private sealed class Tile : DrawnControl
     {
         private bool _hover;
 
@@ -3018,7 +3085,7 @@ internal sealed class ParentForm : ChromeForm
         }
     }
 
-    internal sealed class FilterPill : Control
+    internal sealed class FilterPill : DrawnControl
     {
         private bool _selected;
 
@@ -3037,13 +3104,28 @@ internal sealed class ParentForm : ChromeForm
 
         protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Resize(); Invalidate(); }
 
-        private bool _tight;
-        /// <summary>With less space beside the text, for a narrow window.</summary>
-        public bool Tight { get => _tight; set { if (_tight == value) return; _tight = value; Margin = PxPad(0, 0, value ? 5 : 8, 0); Resize(); Invalidate(); } }
-        /// <summary>The width with its margin when it isn't tight.</summary>
-        public int FullWidth => TextRenderer.MeasureText(Text, Theme.Body).Width + Px(32) + Px(8);
+        // The space beside the text and after the pill: as designed, for a narrow window, and for a narrow window with long words.
+        // Last in smaller letters too.
+        private static readonly (int Beside, int After)[] Spaces = { (32, 8), (18, 5), (8, 4), (8, 4) };
+        private static Font FontFor(int space) => space == 3 ? Theme.Hint : Theme.Body;
+        private int _space;
 
-        private new void Resize() => Width = TextRenderer.MeasureText(Text, Theme.Body).Width + Px(_tight ? 18 : 32);
+        /// <summary>Gives a row of pills less space beside their words when it is too narrow for them.</summary>
+        public static void Fit(IReadOnlyCollection<FilterPill> row, int room, int other = 0)
+        {
+            int Needed(int space) => row.Sum(p => TextRenderer.MeasureText(p.Text, FontFor(space)).Width + Px(Spaces[space].Beside) + Px(Spaces[space].After));
+            var space = Needed(0) + other <= room ? 0 : Needed(1) <= room ? 1 : Needed(2) <= room ? 2 : 3;
+            foreach (var pill in row)
+            {
+                if (pill._space == space) continue;
+                pill._space = space;
+                pill.Margin = PxPad(0, 0, Spaces[space].After, 0);
+                pill.Resize();
+                pill.Invalidate();
+            }
+        }
+
+        private new void Resize() => Width = TextRenderer.MeasureText(Text, FontFor(_space)).Width + Px(Spaces[_space].Beside);
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -3055,11 +3137,11 @@ internal sealed class ParentForm : ChromeForm
             using var pen = new Pen(_selected ? Theme.Accent : Theme.Border);
             g.FillPath(fill, path);
             g.DrawPath(pen, path);
-            TextRenderer.DrawText(g, Text, Theme.Body, ClientRectangle, _selected ? Color.White : Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            TextRenderer.DrawText(g, Text, FontFor(_space), ClientRectangle, _selected ? Color.White : Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
     }
 
-    internal sealed class RadioCard : Control
+    internal sealed class RadioCard : DrawnControl
     {
         private bool _checked;
 
@@ -3111,12 +3193,13 @@ internal sealed class ParentForm : ChromeForm
             pic.Paint += (_, e) => e.Graphics.DrawImage(AppIcons.Soon(path, r.ItemName, pic), pic.ClientRectangle);
             var name = Theme.Label(r.ItemName, Theme.BodyBold);
             name.Location = PxPoint(48, 15);
-            var detail = Theme.Label($"{(isSite ? "" : " · ")}{r.Minutes} min · asked {r.At.ToLocalTime():HH:mm}", Theme.Body, Theme.TextSecondary);
+            var detail = Theme.Label($"{r.Minutes} min · asked {r.At.ToLocalTime():HH:mm}", Theme.Body, Theme.TextSecondary);
             var nameSize = name.PreferredSize;
+            var dot = Theme.Label(" · ", Theme.Body, Theme.TextSecondary);
             (name.AutoSize, name.AutoEllipsis) = (false, true);
             var see = new LinkLabel { Text = "See the page", AutoSize = true, Visible = isSite, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.CardBg, AccessibleName = $"See the front page of {r.ItemName}" };
             see.LinkClicked += (_, _) => See?.Invoke(this, EventArgs.Empty);
-            Controls.AddRange(new Control[] { pic, name, detail, see, allow, TimeButton, decline });
+            Controls.AddRange(new Control[] { pic, name, dot, detail, see, allow, TimeButton, decline });
             Layout += (_, _) =>
             {
                 // Across first: the buttons sit at the right, and a long name is cut short, never the time or the buttons.
@@ -3124,10 +3207,15 @@ internal sealed class ParentForm : ChromeForm
                 TimeButton.Left = decline.Left - TimeButton.Width - Px(8);
                 allow.Left = TimeButton.Left - allow.Width - Px(8);
                 var room = allow.Left - Px(8) - name.Left;
-                name.Size = new Size(Math.Clamp(isSite ? room : room - detail.Width, Math.Min(Px(40), nameSize.Width), nameSize.Width), nameSize.Height);
+                // The time goes under a name that would be cut beside it.
+                var under = !isSite && nameSize.Width + dot.Width + detail.Width > room;
+                dot.Visible = !isSite && !under;
+                name.Size = new Size(Math.Clamp(isSite || under ? room : room - dot.Width - detail.Width, Math.Min(Px(40), nameSize.Width), nameSize.Width), nameSize.Height);
                 if (!isSite)
                 {
-                    detail.Location = new Point(name.Right, Px(15));
+                    name.Top = under ? Px(5) : Px(15);
+                    dot.Location = new Point(name.Right, Px(15));
+                    detail.Location = under ? new Point(name.Left, Px(26)) : new Point(dot.Right, Px(15));
                     decline.Top = TimeButton.Top = allow.Top = Px(9);
                     return;
                 }
@@ -3211,8 +3299,9 @@ internal sealed class ParentForm : ChromeForm
             decline.Click += (_, _) => Decline?.Invoke(this, EventArgs.Empty);
             var name = Theme.Label(ask.What, Theme.BodyBold);
             name.Location = PxPoint(8, 15);
-            var detail = Theme.Label($" · {ask.Minutes} min · asked {ask.At.ToLocalTime():HH:mm}", Theme.Body, Theme.TextSecondary);
-            Controls.AddRange(new Control[] { name, detail, allow, TimeButton, decline });
+            var detail = Theme.Label($"{ask.Minutes} min · asked {ask.At.ToLocalTime():HH:mm}", Theme.Body, Theme.TextSecondary);
+            var dot = Theme.Label(" · ", Theme.Body, Theme.TextSecondary);
+            Controls.AddRange(new Control[] { name, dot, detail, allow, TimeButton, decline });
             if (listed)
                 foreach (var r in ask.Items)
                 {
@@ -3227,10 +3316,14 @@ internal sealed class ParentForm : ChromeForm
                 }
             Layout += (_, _) =>
             {
-                detail.Location = new Point(name.Right, Px(15));
                 decline.Location = new Point(Width - decline.Width - Px(4), Px(9));
                 TimeButton.Location = new Point(decline.Left - TimeButton.Width - Px(8), Px(9));
                 allow.Location = new Point((listed ? TimeButton.Left - Px(8) : Width - Px(4)) - allow.Width, Px(9));
+                var under = name.Right + dot.Width + detail.Width > allow.Left - Px(8);
+                dot.Visible = !under;
+                name.Top = under ? Px(5) : Px(15);
+                dot.Location = new Point(name.Right, Px(15));
+                detail.Location = under ? new Point(name.Left, Px(26)) : new Point(dot.Right, Px(15));
                 foreach (var (tick, _) in _ticks) tick.Width = Width - Px(24);
             };
             Paint += (_, e) => { using var pen = new Pen(Theme.Border); e.Graphics.DrawLine(pen, 0, Height - 1, Width, Height - 1); };

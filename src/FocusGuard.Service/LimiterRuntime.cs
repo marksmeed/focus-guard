@@ -185,6 +185,7 @@ public sealed class LimiterRuntime
             try { _config = Accounts.MigrateToSids(_config, Accounts.LocalProfiles(), log); }
             catch (Exception ex) { log.LogWarning(ex, "Could not read this PC's accounts"); }
         }
+        UseLanguage();
         _state = state ?? new LimiterState();
         var stateChangedWhileStopped = false;
         if (_owner && OperatingSystem.IsWindows() && state is not null && ConfigVault.LoadStateHash() is { } hash &&
@@ -1334,8 +1335,12 @@ public sealed class LimiterRuntime
             if (!ReferenceEquals(before.SiteLists, _config.SiteLists) || before.DefaultGroup != _config.DefaultGroup) _sortTried.Clear();
             SaveConfigNow();
             _configStamp = Stamp(_store.ConfigPath);
+            UseLanguage();
         }
     }
+
+    /// <summary>For the page shown in place of a blocked website. Everything else the service says is put in a language by whoever shows it.</summary>
+    private void UseLanguage() => Words.Use(Words.Choose(_config.Language, System.Globalization.CultureInfo.CurrentUICulture));
 
     /// <summary>The homework on the child's page.</summary>
     private HomeworkBook _homework = new();
@@ -2131,6 +2136,7 @@ public sealed class LimiterRuntime
                 BrowserGamesOff = _config.BrowserGamesOff,
                 SafeSearchOn = _config.SafeSearchOn,
                 ClosingNotice = (int)ClosingNotice.Time(_config).TotalMinutes,
+                Language = _config.Language,
                 NoAiAnswersOn = _config.NoAiAnswersOn,
                 NoAiAnswersReady = NoAiAnswers.Extension is not null,
                 NoAiAnswersWaiting = NoAiAnswersWaiting,

@@ -36,6 +36,7 @@ internal static class Theme
     public static Font Body { get; } = new(UiFamily, 10.5f);
     public static Font BodyBold { get; } = new(UiFamily, 10.5f, FontStyle.Bold);
     public static Font Hint { get; } = new(UiFamily, 9f);
+    public static Font HintBold { get; } = new(UiFamily, 9f, FontStyle.Bold);
     public static Font CardTitle { get; } = new(UiDisplay, 12f, FontStyle.Bold);
     public static Font PageTitle { get; } = new(UiDisplay, 18f, FontStyle.Bold);
     public static Font DialogTitle { get; } = new(UiDisplay, 13.5f, FontStyle.Bold);
@@ -141,14 +142,19 @@ internal static class Theme
     }
 
     /// <summary>A coloured rounded pill with a dot and a word, e.g. "● Blocked".</summary>
+    /// <summary>How wide a pill with a dot is drawn.</summary>
+    public static int PillWidth(string text, Font font) => TextRenderer.MeasureText(text, font, Size.Empty, TextFormatFlags.NoPadding).Width + Px(30);
+
     public static void DrawPill(Graphics g, Rectangle bounds, Color fore, Color back, string text, Font font, bool dashed = false)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var size = TextRenderer.MeasureText(g, text, font, Size.Empty, TextFormatFlags.NoPadding);
         var left = Px(dashed ? 10 : 22); // A dashed one has no dot.
         var w = size.Width + left + Px(dashed ? 10 : 8);
+        if (dashed) w = Math.Min(w, bounds.Width); // Its group can have any name. The list has its menu beside it.
         var h = Math.Min(bounds.Height, size.Height + Px(10));
         var r = new Rectangle(bounds.X, bounds.Y + (bounds.Height - h) / 2, w, h);
+        if (r.Right > bounds.Right + 2) TextRenderer.CutOff?.Invoke(text);
         using (var path = Rounded(r, h / 2))
         using (var b = new SolidBrush(back))
         using (var edge = new Pen(fore) { DashStyle = DashStyle.Dash })
@@ -159,8 +165,8 @@ internal static class Theme
         if (!dashed)
             using (var dot = new SolidBrush(fore))
                 g.FillEllipse(dot, r.X + Px(10), r.Y + h / 2 - Px(4), Px(8), Px(8));
-        TextRenderer.DrawText(g, text, font, new Rectangle(r.X + left, r.Y, w - left, h), fore,
-            TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(g, text, font, new Rectangle(r.X + left, r.Y, w - left - (dashed ? Px(6) : 0), h), fore,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
     }
 
     public static Label Label(string text, Font? font = null, Color? color = null) => new()
@@ -224,6 +230,36 @@ internal class Card : Panel
 }
 
 /// <summary>Flat button in the FocusGuard style: primary (teal), secondary (white with border) or danger (rose text).</summary>
+/// <summary>The row of buttons at the bottom of a pop-up. In a language with long words they can take two lines.</summary>
+internal sealed class ButtonRow : FlowLayoutPanel
+{
+    public ButtonRow(int side)
+    {
+        (FlowDirection, Dock, BackColor) = (FlowDirection.RightToLeft, DockStyle.Bottom, Theme.WindowBg);
+        Padding = PxPad(side, 12, side, 4); // Each button has 8 below it.
+        Height = Px(58);
+    }
+
+    public void Add(FlatButton button)
+    {
+        button.Margin = PxPad(8, 0, 0, 8);
+        Controls.Add(button);
+    }
+
+    /// <summary>As tall as its buttons need in a window this wide.</summary>
+    public void FitTo(int width)
+    {
+        var (room, used, lines) = (width - Padding.Horizontal, 0, 1);
+        foreach (Control button in Controls)
+        {
+            var wide = button.Width + button.Margin.Horizontal;
+            if (used > 0 && used + wide > room) (used, lines) = (0, lines + 1);
+            used += wide;
+        }
+        Height = Padding.Vertical + lines * Px(42);
+    }
+}
+
 internal sealed class FlatButton : Button
 {
     public enum Kind { Primary, Secondary, Danger }
@@ -337,7 +373,7 @@ internal sealed class FlatButton : Button
 }
 
 /// <summary>An on/off switch drawn in the accent colour.</summary>
-internal sealed class ToggleSwitch : Control
+internal sealed class ToggleSwitch : DrawnControl
 {
     private bool _checked;
 
@@ -388,7 +424,7 @@ internal sealed class ToggleSwitch : Control
 }
 
 /// <summary>A row of joined buttons where one is selected, e.g. 15m | 30m | 1h.</summary>
-internal sealed class Segmented : Control
+internal sealed class Segmented : DrawnControl
 {
     private readonly List<(string Label, object Value)> _items = new();
     private int _selected;
@@ -423,10 +459,14 @@ internal sealed class Segmented : Control
     /// <summary>Wider parts for longer words, instead of all the same. Without it, only when the longest wouldn't fit.</summary>
     public bool FitWords { get; init; }
 
+    /// <summary>Smaller letters when long words leave no room between the choices.</summary>
+    private bool Tight => NeededWidth - Px(6) * _items.Count > Width;
+    private Font Letters(bool bold) => Tight ? (bold ? Theme.HintBold : Theme.Hint) : bold ? Theme.BodyBold : Font;
+
     /// <summary>Where one of the choices is drawn.</summary>
     private Rectangle Cell(int index)
     {
-        var words = _items.Select(i => TextRenderer.MeasureText(i.Label, Theme.BodyBold, Size.Empty, TextFormatFlags.NoPadding).Width).ToList();
+        var words = _items.Select(i => TextRenderer.MeasureText(i.Label, Letters(true), Size.Empty, TextFormatFlags.NoPadding).Width).ToList();
         var w = (float)Width / _items.Count;
         if (!FitWords && words.Max() <= w) return new Rectangle((int)(index * w), 0, (int)w, Height - 1);
         var spare = (Width - words.Sum()) / (float)_items.Count;
@@ -494,14 +534,14 @@ internal sealed class Segmented : Control
                 using var pen = new Pen(Theme.Border);
                 g.DrawLine(pen, cell.X, Px(6), cell.X, Height - Px(7));
             }
-            TextRenderer.DrawText(g, _items[i].Label, i == _selected ? Theme.BodyBold : Font, cell,
+            TextRenderer.DrawText(g, _items[i].Label, Letters(i == _selected), cell,
                 i == _selected ? Color.White : Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
     }
 }
 
 /// <summary>A round tinted circle with an icon glyph, used in the status card and pop-ups.</summary>
-internal sealed class GlyphBadge : Control
+internal sealed class GlyphBadge : DrawnControl
 {
     /// <param name="size">At 100% display scaling.</param>
     public GlyphBadge(int size = 48)
@@ -633,7 +673,7 @@ internal static class AppIcons
 }
 
 /// <summary>A rounded search box with a magnifier icon and a teal border while typing.</summary>
-internal sealed class SearchBox : Control
+internal sealed class SearchBox : DrawnControl
 {
     public readonly TextBox Box = new() { BorderStyle = BorderStyle.None, Font = Theme.Body, PlaceholderText = "Search apps", BackColor = Color.White };
 
@@ -673,7 +713,7 @@ internal sealed class SearchBox : Control
 /// A text box in the app's style: white, with a soft rounded border like the cards and buttons, turning teal while typing,
 /// and some room round the text. The TextBox inside is the one the page already uses; only where it is added changes.
 /// </summary>
-internal sealed class FieldFrame : Control
+internal sealed class FieldFrame : DrawnControl
 {
     public readonly TextBox Box;
 
@@ -736,7 +776,7 @@ internal static class EmptyState
 }
 
 /// <summary>A control that fills its parent with an <see cref="EmptyState"/>.</summary>
-internal sealed class EmptyStatePanel : Control
+internal sealed class EmptyStatePanel : DrawnControl
 {
     private readonly string _glyph, _title, _text;
 

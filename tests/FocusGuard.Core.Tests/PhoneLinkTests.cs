@@ -374,9 +374,42 @@ public partial class PhoneLinkTests
     /// <summary>The same PC after a restart.</summary>
     private PhoneLink Restarted() => new(_host, new PhoneRelay(new HttpClient(_relay), "https://relay.test/"), "https://app.test/");
 
-    private async Task<Func<int, JsonElement>> ConnectAndReadAsync()
+    [Fact]
+    public async Task A_phone_gets_its_alerts_and_the_activity_in_its_own_language()
+    {
+        FakePhone phone = null!;
+        var read = await ConnectAndReadAsync(p => phone = p);
+        Assert.Equal("en", phone.Read("now").GetProperty("language").GetString()); // How the app knows that this PC can be told.
+        phone.Send(new { @do = "setPhoneLanguage", language = "de", id = "l" });
+        await _link.StepAsync(default);
+        await _link.StepAsync(default);
+        Assert.Equal("de", phone.Read("now").GetProperty("language").GetString());
+        var before = _relay.Alerts.Count;
+        _host.Entries.Add(new ActivityEntry(_host.Now, ActivityType.Blocked, "Steam", "Outside Games time"));
+        _link.Tell("Rules changed at SAM-PC", "Outside Games time.");
+        await _link.StepAsync(default);
+        await _link.StepAsync(default);
+        var alert = read(before);
+        Assert.Equal("Außerhalb der Zeit für Spiele.", alert.GetProperty("body").GetString());
+        Assert.Equal("Outside Games time.", alert.GetProperty("english").GetProperty("body").GetString());
+        var item = phone.Read("activity").GetProperty("items")[0];
+        Assert.Equal("Outside Games time", item.GetProperty("detail").GetString()); // The app goes by this one.
+        Assert.Equal("Außerhalb der Zeit für Spiele", item.GetProperty("shownDetail").GetString());
+
+        // Back to English: as it was before there were languages.
+        phone.Send(new { @do = "setPhoneLanguage", language = "en", id = "m" });
+        await _link.StepAsync(default);
+        _link.Tell("Rules changed at SAM-PC", "Outside Games time.");
+        await _link.StepAsync(default);
+        await _link.StepAsync(default);
+        Assert.Equal("Outside Games time.", read(before + 1).GetProperty("body").GetString());
+        Assert.False(read(before + 1).TryGetProperty("english", out _));
+    }
+
+    private async Task<Func<int, JsonElement>> ConnectAndReadAsync(Action<FakePhone>? connected = null)
     {
         var phone = await ConnectAsync("Mum");
+        connected?.Invoke(phone);
         var browser = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
         var auth = PhoneCrypto.RandomId();
         phone.Send(new { @do = "setPush", id = "a", push = new { endpoint = "https://push.test/1", p256dh = PhoneCrypto.Encode(PhoneCrypto.PublicBytes(browser)), auth } });

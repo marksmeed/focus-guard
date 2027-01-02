@@ -73,5 +73,17 @@ for (const lang of LANGUAGES) {
   for (const key of Object.keys(words)) if (!english.has(key) && !counted.has(key)) fail(lang, 'has words that aren’t in the app:', JSON.stringify(key));
   for (const [key, text] of Object.entries(words)) if (/—/.test(JSON.stringify(text)) || /^\s|\s$/.test(key.startsWith(',') || typeof text !== 'string' ? '' : text)) fail(lang, 'has a dash or a space too many in', JSON.stringify(key));
 }
+
+// In French a PC's Games shows as "Jeux", and goes back as Games. A parent's own "Jeux" stays that.
+Object.assign(globalThis, { localStorage: { language: 'fr' }, document: { documentElement: {} }, window: globalThis });
+const { inOurWords, inPcWords } = await import('../phone/rules.js');
+const names = (way, ...groups) => way({ now: {}, rules: { parts: { groups: groups.map(([id, name]) => ({ id, name })) } } }).rules.parts.groups.map(g => g.name).join();
+for (const [is, want] of [
+  [names(inOurWords, ['games', 'Games'], ['minecraft', 'Minecraft']), 'Jeux,Minecraft'],
+  [names(inPcWords, ['games', 'Jeux'], ['minecraft', 'Minecraft']), 'Games,Minecraft'],
+  [names(inPcWords, ['jeux', 'Jeux'], ['games', 'Jeux']), 'Jeux,Games'],
+  [names(inPcWords, ['games-2', 'Jeux'], ['videos', 'Vidéos']), 'Games,Videos'],
+]) if (is !== want) fail('fr', 'group names', is, 'should be', want);
+
 console.log(bad ? `${bad} to put right` : `ok: ${english.size + counted.size} texts in ${LANGUAGES.length} languages`);
 process.exit(bad ? 1 : 0);
