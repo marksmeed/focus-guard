@@ -6113,3 +6113,5 @@ Otherwise it stays locked until {0} on {1}.
 = Altrimenti resta bloccato fino a {1} alle {0}.
 You have changes that aren’t saved yet.
 = Hai modifiche non ancora salvate.
+Set up||menu
+= Configurazione

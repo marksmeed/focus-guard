@@ -333,7 +333,7 @@ internal sealed class ParentForm : ChromeForm
                      ("", "", "Times"),
                      ("schedule", Theme.Glyph.Calendar, "Group times||menu"), ("sitetime", Theme.Glyph.Hourglass, "Website limits"), ("pctime", Theme.Glyph.Clock, "Account hours||menu"),
                      ("homework", Theme.Glyph.Book, "Homework"), ("holidays", Theme.Glyph.Party, "Holidays"), ("rewards", Theme.Glyph.Star, "Rewards"),
-                     ("", "", "Set up"),
+                     ("", "", "Set up||menu"),
                      ("phones", Theme.Glyph.Phone, "Phones"),
                      ("settings", Theme.Glyph.Settings, "Settings"),
                      ("about", Theme.Glyph.Info, "About"),
