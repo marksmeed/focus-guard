@@ -32,7 +32,7 @@ public class WordsTests
         var wrong = new List<string>();
         foreach (var (key, words) in File(language))
         {
-            if (key.Contains("||") || key == "{0} and {1}") continue; // Two names by themselves can be one name.
+            if (key.Contains("||") || Joins.Contains(key)) continue; // Two names by themselves can be one name.
             var values = Enumerable.Range(0, 6).Select(i => $"Zq{i}").ToList();
             var (english, want) = (WordList.Fill(key, values, "en"), WordList.Fill(words, values, language));
             var got = Words.In(language, english);
@@ -52,7 +52,18 @@ public class WordsTests
     [InlineData("es", "Homework times and holidays", "Horario de deberes y vacaciones")]
     [InlineData("de", "Friday and Monday", "Freitag und Montag")]
     [InlineData("de", "Command and Conquer", "Command and Conquer")]
+    [InlineData("de", "Not on the allowed list. Save your work.", "Nicht auf der Liste der erlaubten. Save your work.")]
+    [InlineData("fr", "Rules for apps:", "Règles des applications\u00a0:")]
+    [InlineData("de", "✓ Sort the apps", "✓ Apps einsortieren")]
+    [InlineData("fr", "Good morning, Sam", "Bonjour, Sam")]
+    [InlineData("de", "Outside Games time.", "Außerhalb der Zeit für Spiele.")]
+    [InlineData("de", "2 hours 5 minutes to go", "Noch 2 Stunden 5 Minuten")]
+    [InlineData("de", "Daily limit reached: Social", "Tageslimit erreicht: Soziales")]
+    [InlineData("de", "Gone with the Wind on DVD", "Gone with the Wind on DVD")]
+    [InlineData("tr", "İstanbul Oyunu", "İstanbul Oyunu")] // Its first letter has no small form that stays small.
     public void DatesAreWrittenInTheLanguage(string language, string english, string want) => Assert.Equal(want, Words.In(language, english));
+
+    private static readonly string[] Joins = { "{0} and {1}", "{0} on {1}", "on {0}", "{0} for {1}", "{0} of {1}", "{0} from {1}", "{0} to {1}" };
 
     [Fact]
     public void WhatAPersonWroteIsLeftAlone()

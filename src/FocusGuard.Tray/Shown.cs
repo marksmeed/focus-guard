@@ -100,7 +100,18 @@ internal class ToolTip : Forms.ToolTip
 
 internal static class TextRenderer
 {
-    public static void DrawText(Graphics g, string? text, Font font, Rectangle bounds, Color colour, TextFormatFlags flags = TextFormatFlags.Default) => Forms.TextRenderer.DrawText(g, Words.Tr(text), font, bounds, colour, flags);
+    /// <summary>For the program that draws every window (tools/TrayShots): told each text that is longer than its room.</summary>
+    internal static Action<string>? CutOff { get; set; }
+
+    public static void DrawText(Graphics g, string? text, Font font, Rectangle bounds, Color colour, TextFormatFlags flags = TextFormatFlags.Default)
+    {
+        text = Words.Tr(text);
+        Forms.TextRenderer.DrawText(g, text, font, bounds, colour, flags);
+        if (CutOff is null || text.Length < 2) return;
+        var wraps = flags.HasFlag(TextFormatFlags.WordBreak);
+        var needs = Forms.TextRenderer.MeasureText(g, text, font, wraps ? bounds.Size : Size.Empty, flags | TextFormatFlags.NoPadding);
+        if (wraps ? needs.Height > bounds.Height + 2 : needs.Width > bounds.Width + 2) CutOff(text);
+    }
     public static void DrawText(Graphics g, string? text, Font font, Point at, Color colour) => Forms.TextRenderer.DrawText(g, Words.Tr(text), font, at, colour);
     public static Size MeasureText(string? text, Font font) => Forms.TextRenderer.MeasureText(Words.Tr(text), font);
     public static Size MeasureText(string? text, Font font, Size room, TextFormatFlags flags) => Forms.TextRenderer.MeasureText(Words.Tr(text), font, room, flags);

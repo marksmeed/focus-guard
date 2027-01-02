@@ -16,11 +16,7 @@ internal abstract class StyledDialog : ChromeForm
         FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
         BackColor = Color.White, Padding = Padding.Empty, Margin = Padding.Empty,
     };
-    protected readonly FlowLayoutPanel Buttons = new()
-    {
-        FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Bottom, Height = Px(58), BackColor = Theme.WindowBg,
-        Padding = PxPad(Side - 8, 12, Side - 8, 12),
-    };
+    protected readonly ButtonRow Buttons = new(Side - 8);
 
     /// <summary>Makes the window as tall as what's in it. Call it after showing or hiding something.</summary>
     protected readonly Action Fit;
@@ -63,6 +59,7 @@ internal abstract class StyledDialog : ChromeForm
         Fit = () =>
         {
             outer.PerformLayout();
+            Buttons.FitTo(Px(width));
             ClientSize = new Size(Px(width), titleBar.Height + outer.PreferredSize.Height + Buttons.Height + Px(2));
         };
         Load += (_, _) => Fit();
@@ -78,8 +75,8 @@ internal abstract class StyledDialog : ChromeForm
 
     protected FlatButton AddButton(string text, FlatButton.Kind kind, DialogResult result = DialogResult.None)
     {
-        var b = new FlatButton(text, kind) { DialogResult = result, Margin = PxPad(8, 0, 0, 0) };
-        Buttons.Controls.Add(b);
+        var b = new FlatButton(text, kind) { DialogResult = result };
+        Buttons.Add(b);
         return b;
     }
 }

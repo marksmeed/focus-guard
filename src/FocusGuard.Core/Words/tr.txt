@@ -5500,7 +5500,7 @@ Any website not on a list is blocked.
 Best once you've sorted the websites.
 = En iyisi siteleri ayırdıktan sonra.
 Allowed, except websites I block
-= İzinli, engellediğim siteler hariç
+= İzinli, engellediklerim dışında
 Any website not on a list can be opened.
 = Listede olmayan her site açılabilir.
 Add a website, e.g. example.com
@@ -5835,3 +5835,25 @@ There’s no picture of this one, because this PC can’t make one.
 = Bunun resmi yok, çünkü bu bilgisayar resim oluşturamıyor.
 {0} request for more time
 = {0} ek süre isteği
+today
+= bugün
+tomorrow
+= yarın
+yesterday
+= dün
+on {0}
+= {0}
+{0} close
+= {0} kapanıyor
+{0} closes
+= {0} kapanıyor
+{0} close for today
+= {0} bugünlük kapanıyor
+{0} closes for today
+= {0} bugünlük kapanıyor
+closed
+= kapatıldı
+{0} open
+= {0} açılıyor
+{0} opens
+= {0} açılıyor

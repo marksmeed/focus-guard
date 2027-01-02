@@ -36,6 +36,8 @@ internal sealed class WebsitesPage : UserControl
     private readonly Label _selectionText = Theme.Label("", Theme.BodyBold);
     private int _filter;
     private StatusInfo? _status;
+    private bool _noAiShown;
+    private Action<RowStyle>? _fitRules;
 
     /// <summary>"Rules for websites": the switch, unsorted websites and the browser switches.</summary>
     public Control RulesPage { get; }
@@ -237,7 +239,7 @@ internal sealed class WebsitesPage : UserControl
         var rulesPage = Stack((rulesTitle, SizeType.AutoSize, 0), (back, SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, Px(144)), (switchCard, SizeType.Absolute, Px(102)),
             (safeCard, SizeType.Absolute, Px(102)), (_noAiCard, SizeType.Absolute, 0), (browserCards, SizeType.Absolute, Px(102)), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
         ((PageRows)rulesPage).ScrollUpAndDown(); // Never sideways: at 150% the scroll bar took room and the cards ran under it.
-        rulesPage.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(582));
+        _fitRules = Tray.ParentForm.KeepWordsWhole(rulesPage, () => 582 + (_noAiShown ? 102 : 0));
         RulesPage = rulesPage;
     }
 
@@ -326,10 +328,10 @@ internal sealed class WebsitesPage : UserControl
         var page = (TableLayoutPanel)RulesPage;
         var row = page.RowStyles[page.GetRow(_noAiCard)];
         var height = show ? LogicalToDeviceUnits(102) : 0;
-        if (row.Height == height) return;
-        _noAiCard.Visible = show;
+        if (_noAiShown == show) return;
+        _noAiCard.Visible = _noAiShown = show;
         row.Height = height;
-        page.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(582) + height);
+        _fitRules?.Invoke(row);
     }
 
     /// <summary>Apps on no list are closed: not while FocusGuard is learning, when they stay open whatever the setting says.</summary>

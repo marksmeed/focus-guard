@@ -260,11 +260,13 @@ on a PC until a parent has seen what does and said yes.
 
 ## Languages
 
+Everything the PC saves and decides with is in English. Each phone tells the PC its language (`setPhoneLanguage`, kept as `Language` with the phone), and the PC then writes that phone's alerts, activity, self-check and error messages in it, with the words of the Windows app ([languages.md](languages.md)). `now.language` is what the PC has noted, and shows the app that the PC can be told. In the activity, `name` and `detail` stay in English, because the app goes by them, and `shownName` and `shownDetail` are what it shows. An alert in another language carries the English under `english` for the same reason. The PC sends the names of its first four groups in English, and the phone app translates those itself and sends them back in English.
+
 The phone app is in English, French, German, Italian, Polish, Spanish and Turkish. It follows the phone, or the choice under Settings, Language. English is in the code, and each other language is one file in `phone/words/` with the English as the key. How to write a text so that it can be translated is in `phone/words.js`.
 
 After changing a text, run `node tests/phone-words.mjs`. It says what each language is missing or no longer needs, and GitHub runs it too. What is missing shows in English. To add a language, start from `node tests/phone-words.mjs list`, add the file, and then its name in `LANGUAGES` in `words.js` and in `FILES` in `sw.js`.
 
-What the PC sends, such as alerts, activity details and the names of its groups, is still in English, and so are the PC's own buttons. So the translations give those buttons their English names, in quotation marks. Change these together with the PC app.
+Where a text names a button or page on the PC, it uses the PC app's own words in that language, from `src/FocusGuard.Core/Words/`. Change these together.
 
 ## The phone app's own lock
 

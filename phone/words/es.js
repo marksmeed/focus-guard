@@ -1,5 +1,9 @@
 // Spanish. How it works: words.js. What is missing or left over: node tests/phone-words.mjs.
 export default {
+  Games: 'Juegos',
+  Videos: 'Vídeos',
+  Social: 'Redes sociales',
+  Utilities: 'Utilidades',
   '15 min': '15 min',
   '30 min': '30 min',
   '1 hour': '1 hora',

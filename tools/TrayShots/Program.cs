@@ -55,6 +55,8 @@ internal static class Program
         Application.SetCompatibleTextRenderingDefault(false);
         var folder = Directory.CreateDirectory(args[0]).FullName;
         Fit.SpeakAsAsked();
+        var cut = new HashSet<string>();
+        FocusGuard.Tray.TextRenderer.CutOff = text => { if (cut.Add(text)) Console.WriteLine("CUT " + text.Replace("\n", " / ")); };
         if (!Fit.RightScaling(args.ElementAtOrDefault(1))) return 1;
         using var form = new ParentForm("1234");
         form.Show();
@@ -1152,8 +1154,10 @@ internal static class Program
             Application.DoEvents();
             using var picture = new Bitmap(form.Width, form.Height);
             form.DrawToBitmap(picture, new Rectangle(Point.Empty, form.Size));
-            picture.Save(Path.Combine(folder, name + ".png"), ImageFormat.Png);
+            var file = Path.Combine(folder, name + ".png");
+            picture.Save(file, ImageFormat.Png);
             Console.WriteLine($"{name}: page {phones.Width} x {phones.Height}");
+            if (Words.Language != "en") Console.WriteLine($"SHOT {name} {Convert.ToBase64String(File.ReadAllBytes(file))}");
             Check(name, phones);
         }
 

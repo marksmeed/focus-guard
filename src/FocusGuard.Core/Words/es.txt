@@ -560,7 +560,7 @@ Start now
 
 # PcHours.cs
 Account hours
-= Horario de la cuenta
+= Horario de cuenta
 Time on the account
 = Tiempo en la cuenta
 your child's account
@@ -1550,7 +1550,7 @@ Anything not on a list is closed.
 Best once you've sorted the apps.
 = Mejor cuando ya hayas clasificado las apps.
 Allowed, except apps I block
-= Permitidas, salvo las que yo bloquee
+= Permitidas, salvo las bloqueadas
 Anything not on a list can be used.
 = Se puede usar todo lo que no está en una lista.
 Nobody had used it for 5 minutes.
@@ -1588,7 +1588,7 @@ About
 Close parent panel
 = Cerrar el panel de padres
 Group times
-= Horarios de los grupos
+= Horarios de grupos
 Checking what is running first.
 = Primero se comprueba qué está en marcha.
 Nothing will be closed.
@@ -2084,7 +2084,7 @@ Nothing needs stopping at the moment.
 This window will close and open again in about a minute.
 = Esta ventana se cerrará y se abrirá de nuevo en un minuto más o menos.
 Copy times from…
-= Copiar el horario de…
+= Copiar horario de…
 No limit
 = Sin límite
 Same
@@ -5500,7 +5500,7 @@ Any website not on a list is blocked.
 Best once you've sorted the websites.
 = Lo mejor cuando ya hayas clasificado las webs.
 Allowed, except websites I block
-= Permitidas, excepto las webs que bloqueo
+= Permitidas, salvo las bloqueadas
 Any website not on a list can be opened.
 = Se puede abrir cualquier web que no esté en una lista.
 Add a website, e.g. example.com
@@ -5835,3 +5835,25 @@ There’s no picture of this one, because this PC can’t make one.
 = No hay imagen de este, porque este PC no puede hacerla.
 {0} request for more time
 = {0} petición de más tiempo
+today
+= hoy
+tomorrow
+= mañana
+yesterday
+= ayer
+on {0}
+= el {0}
+{0} close
+= {0} se cierran
+{0} closes
+= {0} se cierra
+{0} close for today
+= {0} se cierran por hoy
+{0} closes for today
+= {0} se cierra por hoy
+closed
+= cerrada
+{0} open
+= {0} se abren
+{0} opens
+= {0} se abre

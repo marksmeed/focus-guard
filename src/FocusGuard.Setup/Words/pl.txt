@@ -150,7 +150,7 @@ Remove FocusCollie
 Take it off this PC
 = Usuń go z tego komputera
 Keep my settings and apps list, in case I install it again
-= Zachowaj moje ustawienia i listę aplikacji na wypadek ponownej instalacji
+= Zachowaj ustawienia i listę aplikacji na wypadek reinstalacji
 Learn about this PC first (recommended)
 = Najpierw poznaj ten komputer (zalecane)
 Only closes what you block or give times

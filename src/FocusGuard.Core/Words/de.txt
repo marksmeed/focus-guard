@@ -1550,7 +1550,7 @@ Anything not on a list is closed.
 Best once you've sorted the apps.
 = Am besten, wenn du die Apps einsortiert hast.
 Allowed, except apps I block
-= Erlaubt, außer Apps, die ich blockiere
+= Erlaubt, außer blockierte
 Anything not on a list can be used.
 = Alles, was auf keiner Liste steht, kann benutzt werden.
 Nobody had used it for 5 minutes.
@@ -5500,7 +5500,7 @@ Any website not on a list is blocked.
 Best once you've sorted the websites.
 = Am besten, wenn du die Websites einsortiert hast.
 Allowed, except websites I block
-= Erlaubt, außer Websites, die ich blockiere
+= Erlaubt, außer blockierte
 Any website not on a list can be opened.
 = Jede Website, die nicht auf einer Liste steht, kann geöffnet werden.
 Add a website, e.g. example.com
@@ -5835,3 +5835,25 @@ There’s no picture of this one, because this PC can’t make one.
 = Hiervon gibt es kein Bild, weil dieser PC keines machen kann.
 {0} request for more time
 = {0} Anfrage nach mehr Zeit
+today
+= heute
+tomorrow
+= morgen
+yesterday
+= gestern
+on {0}
+= am {0}
+{0} close
+= {0} schließen sich
+{0} closes
+= {0} schließt sich
+{0} close for today
+= {0} schließen sich für heute
+{0} closes for today
+= {0} schließt sich für heute
+closed
+= geschlossen
+{0} open
+= {0} öffnen sich
+{0} opens
+= {0} öffnet sich

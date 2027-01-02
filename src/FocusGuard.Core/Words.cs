@@ -135,6 +135,9 @@ public sealed class WordList
 
     public string Language { get; }
 
+    /// <summary>What was translated already, as some texts come here twice. Only kept for the programs that draw every window.</summary>
+    private readonly HashSet<string> _ours = new();
+
     internal WordList(string language, Dictionary<string, string> words)
     {
         Language = language;
@@ -158,8 +161,12 @@ public sealed class WordList
     private string? Lookup(string text)
     {
         if (_words.TryGetValue(text, out var words)) return words;
-        var middle = text.Trim(' ', '\n');
-        if (middle.Length == 0 || middle.Length == text.Length || !_words.TryGetValue(middle, out words)) return null;
+        var middle = text.Trim(' ', '\r', '\n');
+        if (middle.Length == 0) return null;
+        // "Outside its allowed time." and "Rules for apps:" are in the files without the mark.
+        if (middle[middle.Length - 1] is '.' or ':' && _words.TryGetValue(middle.Substring(0, middle.Length - 1), out words))
+            words += Language == "fr" && middle[middle.Length - 1] == ':' ? "\u00a0:" : middle.Substring(middle.Length - 1);
+        else if (middle.Length == text.Length || !_words.TryGetValue(middle, out words)) return null;
         var start = text.IndexOf(middle, StringComparison.Ordinal);
         return text.Substring(0, start) + words + text.Substring(start + middle.Length);
     }
@@ -173,9 +180,10 @@ public sealed class WordList
             if (_found.Count > MostKept) _found.Clear();
         }
         var words = Work(text, 0);
+        if (FocusGuard.Core.Words.LeftInEnglish is not null) _ours.Add(words ?? "");
         if (words is null)
         {
-            if (HasLetter(text) && text[text.Length - 1] != '\u200B') FocusGuard.Core.Words.LeftInEnglish?.Invoke(text);
+            if (HasLetter(text) && text[text.Length - 1] != '\u200B' && !_ours.Contains(text)) FocusGuard.Core.Words.LeftInEnglish?.Invoke(text);
             words = FocusGuard.Core.Words.WithoutNote(text);
         }
         lock (_found) _found[text] = words;
@@ -190,6 +198,8 @@ public sealed class WordList
         if (depth > 4 || text.Length > 4000 || !HasLetter(text)) return null;
         if (Dates(text) is { } date) return date;
         if (Times.IsMatch(text)) return InTimes.Replace(text, m => m.Value == "midnight" ? Lookup(m.Value) ?? m.Value : Dates(m.Value) ?? m.Value);
+        if (text.Length > 2 && text[0] is '\u2713' or '\u25CB' && Lookup(text.Substring(2)) is { } step) return text.Substring(0, 2) + step; // "✓ Sort the apps"
+        if (HoursAndMinutes.Match(text) is { Success: true } wait && Work(wait.Groups[1].Value, depth + 1) is { } hours && Work(wait.Groups[2].Value, depth + 1) is { } minutes) return hours + " " + minutes;
         if (Pieces(text, " · ", depth, all: false) is { } pieces) return pieces;
         // One sentence first, then several, each by itself, then one with a full stop inside a value, such as a name.
         if (Made(text, depth, across: false) is { } one) return one;
@@ -197,12 +207,30 @@ public sealed class WordList
         if (several is not null && found) return several;
         // A sentence can start with a small letter, when it starts with a name such as "youtube.com".
         return Several(text, depth, AnyEnds, all: true, out _) ?? several ?? Made(text, depth, across: true) ?? Pieces(text, ", ", depth, all: depth == 0)
-            ?? (char.IsUpper(text[0]) && text.IndexOf(' ') > 0 ? Capital(text, depth) : null);
+            ?? Labelled(text, depth) ?? (text[0] is >= 'A' and <= 'Z' && text.IndexOf(' ') > 0 ? Capital(text, depth) : null);
     }
 
     /// <summary>Some texts are made in small letters and then get a capital: "Homework times and holidays".</summary>
     private string? Capital(string text, int depth) =>
         Work(char.ToLowerInvariant(text[0]) + text.Substring(1), depth) is { Length: > 0 } words ? char.ToUpper(words[0], FocusGuard.Core.Words.CultureOf(Language)) + words.Substring(1) : null;
+
+    /// <summary>Texts that are put together where they are shown: with a full stop after them, or as "Product: Steam" and "Good morning, Sam".</summary>
+    private string? Labelled(string text, int depth)
+    {
+        if (text.Length > 1 && text[text.Length - 1] == '.' && text[text.Length - 2] != '.')
+            return Work(text.Substring(0, text.Length - 1), depth + 1) is { } sentence ? sentence + "." : null;
+        foreach (var between in new[] { ": ", ", " })
+        {
+            if (text.IndexOf(between, StringComparison.Ordinal) is var at && at <= 0) continue;
+            var (label, rest) = (text.Substring(0, at), text.Substring(at + between.Length));
+            var (first, last) = (Lookup(label), Work(rest, depth + 1));
+            if (first is null && !(last is not null && Hour.IsMatch(label))) continue;
+            return (first ?? label) + (Language == "fr" && between == ": " && first is not null ? "\u00a0" : "") + between + (last ?? rest);
+        }
+        return null;
+    }
+    private static readonly Regex HoursAndMinutes = new(@"^(\d+ hours?) (\d+ minutes?)$", RegexOptions.CultureInvariant);
+    private static readonly Regex Hour = new(@"^\d\d:\d\d$", RegexOptions.CultureInvariant);
 
     private const string AnyDay = "(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat)";
     /// <summary>Such as "Mon–Fri 16:00–19:30" or "Sat, Sun 09:00–midnight".</summary>
@@ -240,6 +268,9 @@ public sealed class WordList
             if (!across && got.Any(g => Ends.IsMatch(g))) continue;
             // A name by itself, such as "Command and Conquer", isn't a list.
             if (depth == 0 && sentence.Key == "{0} and {1}" && got.Any(g => Work(g, 1) is null)) continue;
+            // "{0} on {1}" is for a day, and a few small words are only ours when there is something else of ours with them.
+            if (sentence.Key is "{0} on {1}" or "on {0}" && Dates(got[got.Count - 1]) is null) continue;
+            if (sentence.Key is "{0} for {1}" or "{0} of {1}" or "{0} from {1}" or "{0} to {1}" && !got.Any(g => !HasLetter(g) || Work(g, depth + 1) is not null)) continue;
             var (values, words) = (new List<string>(), sentence.Words);
             for (var i = 0; i < got.Count; i++)
             {
@@ -270,9 +301,9 @@ public sealed class WordList
     }
 
     /// <summary>Where a sentence ends and another starts.</summary>
-    private static readonly Regex Ends = new(@"(?<=[.!?…”])(\s+)(?=[\p{Lu}“\d])|(\n+)", RegexOptions.CultureInvariant);
+    private static readonly Regex Ends = new(@"(?<=[.!?…”])(\s+)(?=[\p{Lu}“\d])|((?:\r?\n)+)", RegexOptions.CultureInvariant);
 
-    private static readonly Regex AnyEnds = new(@"(?<=[.!?…”])(\s+)(?=\S)|(\n+)", RegexOptions.CultureInvariant);
+    private static readonly Regex AnyEnds = new(@"(?<=[.!?…”])(\s+)(?=\S)|((?:\r?\n)+)", RegexOptions.CultureInvariant);
 
     private string? Several(string text, int depth, Regex ends, bool all, out bool found)
     {

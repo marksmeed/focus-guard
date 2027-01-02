@@ -144,13 +144,13 @@ Update
 To version {0}, keeping settings
 = Alla versione {0}, mantenendo le impostazioni
 Make my child’s Windows account an administrator again
-= Rendi di nuovo amministratore l’account Windows di mio figlio o mia figlia
+= Rendi di nuovo amministratore l’account Windows di mio figlio
 Remove FocusCollie
 = Rimuovi FocusCollie
 Take it off this PC
 = Toglilo da questo PC
 Keep my settings and apps list, in case I install it again
-= Conserva le mie impostazioni e l’elenco delle app, nel caso lo reinstalli
+= Conserva impostazioni ed elenco app, nel caso lo reinstalli
 Learn about this PC first (recommended)
 = Prima impara a conoscere questo PC (consigliato)
 Only closes what you block or give times
@@ -174,7 +174,7 @@ Bad ones close
 No, thank you
 = No, grazie
 Stop anyone turning FocusCollie off, even administrators
-= Impedisci a chiunque di disattivare FocusCollie, anche agli amministratori
+= Impedisci di disattivare FocusCollie, anche agli amministratori
 Show the code
 = Mostra il codice
 Close

@@ -1550,7 +1550,7 @@ Anything not on a list is closed.
 Best once you've sorted the apps.
 = Najlepsze po posortowaniu aplikacji.
 Allowed, except apps I block
-= Dozwolone, oprócz aplikacji, które zablokuję
+= Dozwolone, oprócz zablokowanych
 Anything not on a list can be used.
 = Można używać wszystkiego, czego nie ma na liście.
 Nobody had used it for 5 minutes.
@@ -2670,7 +2670,7 @@ Suggestions
 No suggestion
 = Bez sugestii
 Not needed?
-= Niepotrzebne?
+= Zbędne?
 Search apps
 = Szukaj aplikacji
 Always allow
@@ -4362,7 +4362,7 @@ Keeping search words was turned off
 Browser games
 = Gry w przeglądarce
 Blocked
-= Zablokowane
+= Blokowane
 The browsers' own games were blocked
 = Zablokowano gry wbudowane w przeglądarki
 The browsers' own games were allowed
@@ -5500,7 +5500,7 @@ Any website not on a list is blocked.
 Best once you've sorted the websites.
 = Najlepiej po posortowaniu stron.
 Allowed, except websites I block
-= Dozwolone, oprócz stron, które zablokuję
+= Dozwolone, oprócz zablokowanych
 Any website not on a list can be opened.
 = Każdą stronę, której nie ma na liście, można otworzyć.
 Add a website, e.g. example.com
@@ -5835,3 +5835,25 @@ There’s no picture of this one, because this PC can’t make one.
 = Nie ma obrazu tej strony, bo ten komputer nie może go zrobić.
 {0} request for more time
 = {0} prośba o więcej czasu
+today
+= dzisiaj
+tomorrow
+= jutro
+yesterday
+= wczoraj
+on {0}
+= {0}
+{0} close
+= {0}: zamknięcie
+{0} closes
+= {0}: zamknięcie
+{0} close for today
+= {0}: zamknięcie na dziś
+{0} closes for today
+= {0}: zamknięcie na dziś
+closed
+= zamknięte
+{0} open
+= {0}: otwarcie
+{0} opens
+= {0}: otwarcie

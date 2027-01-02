@@ -44,6 +44,7 @@ internal sealed class PhonesPage : UserControl
         text.Controls.AddRange(new Control[] { _heading, _steps, _expires, buttons });
         text.Layout += (_, _) => _steps.MaximumSize = _expires.MaximumSize = new Size(Math.Max(Px(200), text.ClientSize.Width - Px(12)), 0);
         var connectCard = new Card { Dock = DockStyle.Fill, Padding = PxPad(16, 14, 16, 12), Margin = PxPad(0, 0, 0, 12) };
+        text.Layout += (_, _) => Fit(1, text, connectCard, _offer is null ? 160 : 290);
         connectCard.Controls.Add(text);
         connectCard.Controls.Add(_qr);
 
@@ -62,6 +63,7 @@ internal sealed class PhonesPage : UserControl
         shareWords.Controls.Add(Theme.Label("One set of rules", Theme.CardTitle));
         shareWords.Controls.Add(_shareText);
         shareWords.Layout += (_, _) => _shareText.MaximumSize = new Size(Math.Max(Px(200), shareWords.ClientSize.Width - Px(12)), 0);
+        shareWords.Layout += (_, _) => { if (_shareCard.Visible) Fit(3, shareWords, _shareCard, 118); };
         share.Controls.Add(shareWords, 0, 0);
         share.Controls.Add(_stopSharing, 1, 0);
         _shareCard.Controls.Add(share);
@@ -110,6 +112,14 @@ internal sealed class PhonesPage : UserControl
         _stopSharing.Visible = with.Count > 0;
         _shareCard.Visible = shown;
         _layout.RowStyles[3].Height = shown ? LogicalToDeviceUnits(118) : 0;
+    }
+
+    /// <summary>Makes a card taller when its words need more lines than usual, as they can in a narrow window or another language.</summary>
+    private void Fit(int row, FlowLayoutPanel words, Card card, int usual)
+    {
+        var needed = words.Controls.Cast<Control>().Where(c => c.Visible).Sum(c => c.GetPreferredSize(c.MaximumSize).Height + c.Margin.Vertical);
+        var height = Math.Max(LogicalToDeviceUnits(usual), needed + words.Margin.Vertical + card.Padding.Vertical + card.Margin.Vertical + Px(2));
+        if (_layout.RowStyles.Count > row && Math.Abs(_layout.RowStyles[row].Height - height) > 0.5f) _layout.RowStyles[row].Height = height;
     }
 
     private static string Names(List<string> names) => names.Count switch

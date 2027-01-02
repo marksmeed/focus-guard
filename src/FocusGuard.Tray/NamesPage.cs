@@ -13,6 +13,7 @@ internal sealed class NamesPage : UserControl
     private readonly Action<bool, string?> _say;
     private readonly AppsPage _apps;
     private readonly NamesList _list = new() { Dock = DockStyle.Fill };
+    private Action? _fit;
     private readonly Label _hint = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private readonly FlatButton _sending = new("Start sending", FlatButton.Kind.Primary) { Anchor = AnchorStyles.Right };
     private readonly FlatButton _now = new("Send them now", FlatButton.Kind.Primary) { Anchor = AnchorStyles.Right, Visible = false };
@@ -69,6 +70,14 @@ internal sealed class NamesPage : UserControl
             if (control is not LinkLabel) control.Dock = DockStyle.Fill;
             rows.Controls.Add(control);
         }
+        // Taller when the words need more lines beside the buttons.
+        _fit = () =>
+        {
+            var room = bar.Width - bar.Padding.Horizontal - _sending.Width - _sending.Margin.Horizontal - (_apps.WaitingADay > 0 ? _now.Width + _now.Margin.Horizontal : 0) - _hint.Margin.Horizontal;
+            var tall = TextRenderer.MeasureText(_hint.Text, _hint.Font, new Size(Math.Max(Px(100), room - Px(4)), 0), TextFormatFlags.WordBreak).Height + bar.Padding.Vertical + Px(4);
+            rows.RowStyles[4].Height = Math.Max(Px(84), tall);
+        };
+        bar.SizeChanged += (_, _) => _fit();
         Controls.Add(rows);
         Fill();
     }
@@ -98,6 +107,7 @@ internal sealed class NamesPage : UserControl
             { SendUnknown: true } => "Sending is on, and each new name waits a day first.",
             _ => "Send us these names and we’ll teach FocusCollie what the programs are. Take off any you’d rather keep first. New ones are sent within minutes too, until you stop it.",
         };
+        _fit?.Invoke();
     }
 
     private async Task ToggleSendingAsync()

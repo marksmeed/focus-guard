@@ -57,6 +57,7 @@ internal sealed class HomeworkPage : UserControl
             _pills.Add(pill);
             pills.Controls.Add(pill);
         }
+        pills.SizeChanged += (_, _) => Tray.ParentForm.FilterPill.Fit(_pills, pills.Width);
         _search.Location = PxPoint(16, 10);
         _search.Box.TextChanged += (_, _) => Fill();
         var searchRow = new Panel { Dock = DockStyle.Top, Height = _search.Height + Px(20), BackColor = Theme.CardBg };

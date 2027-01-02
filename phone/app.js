@@ -347,7 +347,7 @@ async function check(target) {
   if (preview?.id) { waiting.get(`preview ${preview.id}`)?.done(preview); waiting.delete(`preview ${preview.id}`); }
   if (changed.includes('rules') && target.queued && target.queued.v !== target.v.rules) { delete target.queued; await savePc(target); } // It was on, so it has had them.
   if ((target === pc && changed.length) || (changed.includes('rules') && sharers().includes(target)) || before !== look() || (screen === 'home' && leftShown !== leftNow())) refresh();
-  if (changed.includes('now')) { badge(); keepAlerts(target); }
+  if (changed.includes('now')) { badge(); keepAlerts(target); keepLanguage(target); }
 }
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
@@ -455,6 +455,15 @@ async function putAlertsRight(target) {
     for (const p of pcs) { checked.add(p.id); await send(p, { do: 'setPush', push }); }
     localStorage.endpoint = push.endpoint;
   } catch (e) { console.warn(e); }
+}
+
+/** Tells a PC which language this phone is in, for its alerts and what it writes. Older PCs only know English. */
+const toldLanguage = new Set();
+async function keepLanguage(target) {
+  const theirs = target.data.now?.language;
+  if (!theirs || theirs === lang || toldLanguage.has(target.id)) return;
+  toldLanguage.add(target.id);
+  try { await send(target, { do: 'setPhoneLanguage', language: lang }); } catch (e) { toldLanguage.delete(target.id); console.warn(e); }
 }
 
 // ---------- Frame ----------
@@ -914,6 +923,8 @@ const WHAT = {
   Declined: ['close', i => tr`${i.name}: not now`], LimitReached: ['clock', i => tr`${i.name} time used up`], Sorted: ['apps', i => tr`${i.name} sorted`],
   Changed: ['settings', i => i.name], Quiet: ['pc', i => i.name],
 };
+/** As it is shown: a PC that knows this phone's language also sends its own words in it. The rest of the app goes by the English. */
+const inWords = i => ({ ...i, name: i.shownName ?? i.name, detail: i.shownDetail ?? i.detail });
 /** Whether what was asked for is still waiting for an answer. */
 const isWaiting = i => i.kind === 'Asked' && now()?.requests.some(r => r.name === i.name && Math.abs(new Date(r.at) - new Date(i.at)) < 5000);
 
@@ -921,7 +932,7 @@ function timeline(items, empty, review) {
   if (!items.length) return h('p', { class: 'quiet' }, empty);
   return h('ol', { class: 'timeline' }, items.map(i => {
     const [glyph, words] = WHAT[i.kind] ?? ['clock', () => i.name];
-    const said = [h('b', {}, words(i)), h('time', {}, time(i.at)), i.detail && h('span', {}, i.detail)];
+    const seen = inWords(i), said = [h('b', {}, words(seen)), h('time', {}, time(i.at)), seen.detail && h('span', {}, seen.detail)];
     // Anything that was closed opens the choice to allow it.
     if (wasClosed(i)) return h('li', { class: i.kind }, icon(glyph), h('button', { class: 'closed', 'data-key': `closed-${i.at}-${i.name}`, 'aria-haspopup': 'dialog', onclick: () => allowClosed([i]) }, said, icon('chevron', 'end')));
     return h('li', { class: i.kind }, icon(glyph), h('div', {}, said,
@@ -1044,6 +1055,7 @@ const wasClosed = i => i.kind === 'Blocked' || (i.kind === 'Alert' && COULD_NOT_
 
 /** What the tapped alert says couldn't be closed. The PC sends those lines just before the alert. */
 function closedIn(alert) {
+  alert = { ...alert, ...alert.english };
   const single = i => alert.title?.startsWith(`${i.name} on `) && COULD_NOT_CLOSE.test(alert.body ?? '');
   const several = i => / apps stayed open on /.test(alert.title ?? '') && Math.abs(alert.at - new Date(i.at)) < 15 * 60_000;
   const found = (pc.data.activity?.items ?? []).filter(i => i.kind === 'Alert' && wasClosed(i) && (single(i) || several(i)));

@@ -1550,7 +1550,7 @@ Anything not on a list is closed.
 Best once you've sorted the apps.
 = Ideale dopo aver classificato le app.
 Allowed, except apps I block
-= Consentite, tranne quelle che blocco
+= Consentite, tranne le bloccate
 Anything not on a list can be used.
 = Tutto ciò che non è in un elenco si può usare.
 Nobody had used it for 5 minutes.
@@ -5500,7 +5500,7 @@ Any website not on a list is blocked.
 Best once you've sorted the websites.
 = L’ideale dopo aver classificato i siti.
 Allowed, except websites I block
-= Consentiti, tranne i siti che blocco
+= Consentiti, tranne i bloccati
 Any website not on a list can be opened.
 = Ogni sito che non è in un elenco si può aprire.
 Add a website, e.g. example.com
@@ -5772,7 +5772,7 @@ Open FocusCollie to start.
 Unsorted programs stay open until you start blocking.
 = I programmi non classificati restano aperti finché non inizi a bloccare.
 Your child isn't signed in, so sign in to their account and check again.
-= Tuo figlio o tua figlia non ha eseguito l’accesso, quindi entra nel suo account e controlla di nuovo.
+= L’account di tuo figlio o tua figlia non è aperto: entra e riprova.
 {0}, in homework mode too
 = {0}, anche in modalità compiti
 Uninstalling it may delete saved games.
@@ -5835,3 +5835,25 @@ There’s no picture of this one, because this PC can’t make one.
 = Di questo non c’è un’immagine, perché questo PC non può farla.
 {0} request for more time
 = {0} richiesta di più tempo
+today
+= oggi
+tomorrow
+= domani
+yesterday
+= ieri
+on {0}
+= {0}
+{0} close
+= {0} si chiudono
+{0} closes
+= {0} si chiude
+{0} close for today
+= {0} si chiudono per oggi
+{0} closes for today
+= {0} si chiude per oggi
+closed
+= chiusa
+{0} open
+= {0} si aprono
+{0} opens
+= {0} si apre

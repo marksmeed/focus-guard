@@ -1,5 +1,9 @@
 // Turkish. How it works: words.js. What is missing or left over: node tests/phone-words.mjs.
 export default {
+  Games: 'Oyunlar',
+  Videos: 'Videolar',
+  Social: 'Sosyal',
+  Utilities: 'Araçlar',
   '15 min': '15 dk',
   '30 min': '30 dk',
   '1 hour': '1 saat',

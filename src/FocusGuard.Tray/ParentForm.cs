@@ -66,11 +66,12 @@ internal sealed class ParentForm : ChromeForm
     {
         if (_todayGrid is null) return;
         _todayGames.Visible = _todayGames.Text.Length > 0;
-        _todayAsked.Visible = true;
+        _todayAsked.Visible = _todayClosed.Visible = true;
         int Needed() => _todayGrid.Controls.Cast<Control>().Where(c => c.Visible)
             .Sum(c => c.GetPreferredSize(Size.Empty).Width + c.Margin.Horizontal) + _todayGrid.Padding.Horizontal + Px(8);
         if (Needed() > _todayGrid.ClientSize.Width) _todayGames.Visible = false;
         if (Needed() > _todayGrid.ClientSize.Width) _todayAsked.Visible = false;
+        if (Needed() > _todayGrid.ClientSize.Width) _todayClosed.Visible = false;
     }
     private readonly ToggleSwitch _toggle = new();
     private readonly FlatButton _endNow = new("End now", FlatButton.Kind.Secondary);
@@ -572,9 +573,9 @@ internal sealed class ParentForm : ChromeForm
         var forLabel = Theme.Label("For how long:", Theme.Body, Theme.TextSecondary);
         forLabel.Location = PxPoint(4, 20);
         durationRow.Controls.Add(forLabel);
-        _duration.Location = PxPoint(110, 12);
+        _duration.Location = new Point(Math.Max(Px(110), forLabel.Left + forLabel.PreferredWidth + Px(8)), Px(12));
         // Fill the rest of the row so the last choice is never cut off.
-        durationRow.Resize += (_, _) => _duration.Width = Math.Max(Px(300), durationRow.ClientSize.Width - Px(114));
+        durationRow.Resize += (_, _) => _duration.Width = Math.Max(Px(300), durationRow.ClientSize.Width - _duration.Left - Px(4));
         durationRow.Controls.Add(_duration);
         _duration.SelectionChanged += (_, _) => UpdateStartButton();
         var startRow = new Panel { Dock = DockStyle.Top, Height = Px(48), BackColor = Theme.CardBg, Padding = PxPad(0, 8, 0, 0) };
@@ -1573,7 +1574,7 @@ internal sealed class ParentForm : ChromeForm
     /// </summary>
     /// <param name="height">How tall the page is at 100% scaling.</param>
     /// <returns>To call after giving a card's row a new height.</returns>
-    private static Action<RowStyle> KeepWordsWhole(TableLayoutPanel page, Func<int> height)
+    internal static Action<RowStyle> KeepWordsWhole(TableLayoutPanel page, Func<int> height)
     {
         var added = new Dictionary<RowStyle, int>();
         void Fit()
@@ -1584,7 +1585,7 @@ internal sealed class ParentForm : ChromeForm
                 if (row.SizeType != SizeType.Absolute || row.Height == 0 || Words(card) is not { } words) continue;
                 // Not its Height, which can be far too much before the page is first laid out, and the page would stay that long.
                 var usual = (int)row.Height - added.GetValueOrDefault(row);
-                var more = Math.Max(0, words.PreferredSize.Height + words.Margin.Top + card.Padding.Vertical + card.Margin.Vertical - usual);
+                var more = Math.Max(0, Tall(words) + words.Margin.Top + card.Padding.Vertical + card.Margin.Vertical - usual);
                 if ((int)row.Height != usual + more) PlaceAgain(page);
                 (added[row], row.Height) = (more, usual + more);
             }
@@ -1594,6 +1595,13 @@ internal sealed class ParentForm : ChromeForm
             if (Words(card) is { } words) words.SizeChanged += (_, _) => Fit();
         Fit();
         return row => { added.Remove(row); Fit(); };
+
+        // In the room beside the button, which can be less than the words would like.
+        static int Tall(Control words)
+        {
+            var room = ((TableLayoutPanel)words.Parent!).GetColumnWidths()[0] - words.Margin.Horizontal;
+            return Math.Max(words.PreferredSize.Height, room < Px(200) ? 0 : words.GetPreferredSize(new Size(room, 0)).Height);
+        }
 
         // The words at a card's left, beside its button or switch.
         static Control? Words(Card card) => card.Controls.OfType<TableLayoutPanel>().FirstOrDefault()?.GetControlFromPosition(0, 0) as FlowLayoutPanel;
@@ -1725,7 +1733,7 @@ internal sealed class ParentForm : ChromeForm
         var upGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3, AutoSize = true, BackColor = Theme.CardBg, Margin = Padding.Empty };
         upGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         upGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        var upText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
+        var upText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
         upText.Controls.Add(Theme.Label("Updates", Theme.CardTitle));
         upText.Controls.Add(_updateStatus);
         upText.Controls.Add(_updateBar);
@@ -3083,13 +3091,26 @@ internal sealed class ParentForm : ChromeForm
 
         protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Resize(); Invalidate(); }
 
-        private bool _tight;
-        /// <summary>With less space beside the text, for a narrow window.</summary>
-        public bool Tight { get => _tight; set { if (_tight == value) return; _tight = value; Margin = PxPad(0, 0, value ? 5 : 8, 0); Resize(); Invalidate(); } }
-        /// <summary>The width with its margin when it isn't tight.</summary>
-        public int FullWidth => TextRenderer.MeasureText(Text, Theme.Body).Width + Px(32) + Px(8);
+        // The space beside the text and after the pill: as designed, for a narrow window, and for a narrow window with long words.
+        private static readonly (int Beside, int After)[] Spaces = { (32, 8), (18, 5), (8, 4) };
+        private int _space;
 
-        private new void Resize() => Width = TextRenderer.MeasureText(Text, Theme.Body).Width + Px(_tight ? 18 : 32);
+        /// <summary>Gives a row of pills less space beside their words when it is too narrow for them.</summary>
+        public static void Fit(IReadOnlyCollection<FilterPill> row, int room, int other = 0)
+        {
+            int Needed(int space) => row.Sum(p => TextRenderer.MeasureText(p.Text, Theme.Body).Width + Px(Spaces[space].Beside) + Px(Spaces[space].After));
+            var space = Needed(0) + other <= room ? 0 : Needed(1) <= room ? 1 : 2;
+            foreach (var pill in row)
+            {
+                if (pill._space == space) continue;
+                pill._space = space;
+                pill.Margin = PxPad(0, 0, Spaces[space].After, 0);
+                pill.Resize();
+                pill.Invalidate();
+            }
+        }
+
+        private new void Resize() => Width = TextRenderer.MeasureText(Text, Theme.Body).Width + Px(Spaces[_space].Beside);
 
         protected override void OnPaint(PaintEventArgs e)
         {

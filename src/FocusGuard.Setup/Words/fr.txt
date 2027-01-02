@@ -144,13 +144,13 @@ Update
 To version {0}, keeping settings
 = Vers la version {0}, en gardant les réglages
 Make my child’s Windows account an administrator again
-= Redonner au compte Windows de mon enfant les droits d’administrateur
+= Rendre à mon enfant ses droits d’administrateur Windows
 Remove FocusCollie
 = Retirer FocusCollie
 Take it off this PC
 = Le retirer de ce PC
 Keep my settings and apps list, in case I install it again
-= Garder mes réglages et ma liste d’applications, au cas où je le réinstalle
+= Garder mes réglages et applications, pour une réinstallation
 Learn about this PC first (recommended)
 = Apprendre d’abord à connaître ce PC (recommandé)
 Only closes what you block or give times
@@ -174,7 +174,7 @@ Bad ones close
 No, thank you
 = Non, merci
 Stop anyone turning FocusCollie off, even administrators
-= Empêcher quiconque de désactiver FocusCollie, même les administrateurs
+= Empêcher de désactiver FocusCollie, même les administrateurs
 Show the code
 = Afficher le code
 Close
@@ -374,9 +374,9 @@ Follow the steps on the phone.
 It tells you when FocusCollie is ready to start blocking.
 = Il vous dit quand FocusCollie est prêt à commencer le blocage.
 It works on iPhone and Android, and there is no account to make.
-= Ça marche sur iPhone et Android, et il n’y a pas de compte à créer.
+= Ça marche sur iPhone et Android, sans compte à créer.
 You can also do this later, in the Parent panel.
-= Vous pouvez aussi le faire plus tard, dans l’espace parent.
+= Vous pouvez aussi le faire plus tard.
 Not now
 = Pas maintenant
 FocusCollie is installed

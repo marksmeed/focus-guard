@@ -2,7 +2,7 @@
 // A new version is saved as a whole and used from the next opening on, so old and new files are never mixed. Phones only
 // notice one when this file changes: give CACHE a new number with every change in this folder, and upload this file last.
 
-const CACHE = 'focusguard-46';
+const CACHE = 'focusguard-47';
 const FILES = ['./', 'opening.js', 'app.js', 'link.js', 'lock.js', 'rules.js', 'times.js', 'words.js', 'words/de.js', 'words/es.js', 'words/fr.js', 'words/it.js', 'words/pl.js', 'words/tr.js', 'style.css', 'manifest.js', 'manifest.webmanifest', 'vendor/inter.woff2', 'vendor/jsQR.js', 'vendor/qrcode.mjs', 'icons/icon-192.png', 'icons/shield.svg'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))));
@@ -42,7 +42,7 @@ self.addEventListener('push', e => {
   try { alert = e.data.json(); } catch { /* show the general message */ }
   const at = Date.now();
   e.waitUntil(Promise.all([
-    keep({ title: alert.title, body: alert.body, pc: alert.pc, tag: alert.tag, at }).catch(() => {}),
+    keep({ title: alert.title, body: alert.body, pc: alert.pc, tag: alert.tag, english: alert.english, at }).catch(() => {}),
     self.registration.showNotification(alert.title ?? 'FocusCollie', {
       body: alert.body ?? 'Open the app to see what’s new.', tag: alert.tag, renotify: !!alert.tag,
       icon: 'icons/icon-192.png', badge: 'icons/badge-96.png', data: { pc: alert.pc, open: opens(alert), at },

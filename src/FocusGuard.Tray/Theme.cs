@@ -224,6 +224,36 @@ internal class Card : Panel
 }
 
 /// <summary>Flat button in the FocusGuard style: primary (teal), secondary (white with border) or danger (rose text).</summary>
+/// <summary>The row of buttons at the bottom of a pop-up. In a language with long words they can take two lines.</summary>
+internal sealed class ButtonRow : FlowLayoutPanel
+{
+    public ButtonRow(int side)
+    {
+        (FlowDirection, Dock, BackColor) = (FlowDirection.RightToLeft, DockStyle.Bottom, Theme.WindowBg);
+        Padding = PxPad(side, 12, side, 4); // Each button has 8 below it.
+        Height = Px(58);
+    }
+
+    public void Add(FlatButton button)
+    {
+        button.Margin = PxPad(8, 0, 0, 8);
+        Controls.Add(button);
+    }
+
+    /// <summary>As tall as its buttons need in a window this wide.</summary>
+    public void FitTo(int width)
+    {
+        var (room, used, lines) = (width - Padding.Horizontal, 0, 1);
+        foreach (Control button in Controls)
+        {
+            var wide = button.Width + button.Margin.Horizontal;
+            if (used > 0 && used + wide > room) (used, lines) = (0, lines + 1);
+            used += wide;
+        }
+        Height = Padding.Vertical + lines * Px(42);
+    }
+}
+
 internal sealed class FlatButton : Button
 {
     public enum Kind { Primary, Secondary, Danger }
