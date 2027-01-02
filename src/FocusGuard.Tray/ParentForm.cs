@@ -1871,6 +1871,16 @@ internal sealed class ParentForm : ChromeForm
             _listsNote.MaximumSize = _selfNote.MaximumSize = line;
             foreach (var l in privacyText.Controls.OfType<Label>().Skip(1)) l.MaximumSize = line;
             credits.MaximumSize = new Size(Math.Min(Px(610), wide - Px(8)), 0);
+            rows.Height = Tall(wide);
+            rows.ResumeLayout(true);
+            // A card can still have its size from the words before, and then the last lines don't fit.
+            foreach (Control row in rows.Controls) row.PerformLayout();
+            if (Tall(wide) is var tall && tall == rows.Height && rows.Controls.Cast<Control>().All(row => row.Bottom <= tall)) return;
+            rows.Height = tall;
+            rows.PerformLayout();
+        }
+        int Tall(int wide)
+        {
             var tall = Px(12);
             foreach (Control row in rows.Controls)
             {
@@ -1878,8 +1888,7 @@ internal sealed class ParentForm : ChromeForm
                 tall += style.SizeType == SizeType.Absolute ? (int)style.Height
                     : row.GetPreferredSize(new Size(wide - row.Margin.Horizontal, 0)).Height + row.Margin.Vertical;
             }
-            rows.Height = tall;
-            rows.ResumeLayout(true);
+            return tall;
         }
         page.SizeChanged += (_, _) => Fit();
         _fitAbout = Fit;
