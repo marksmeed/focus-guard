@@ -142,7 +142,7 @@ Cancel
 Update
 = Actualizar
 To version {0}, keeping settings
-= A la versión {0}, conservando los ajustes
+= A la {0}, con tus ajustes
 Make my child’s Windows account an administrator again
 = Devolver los derechos de administrador a mi hijo o hija
 Remove FocusCollie
@@ -162,11 +162,11 @@ Closes programs you haven’t allowed
 Yes, send names
 = Sí, enviar nombres
 So we can answer quickly
-= Para que podamos responder rápido
+= Para responder rápido
 No, send nothing
 = No, no enviar nada
 You can change this later
-= Puedes cambiarlo más tarde
+= Puedes cambiarlo luego
 Yes, look them up
 = Sí, buscarlas
 Bad ones close
@@ -318,7 +318,7 @@ Everyone who signs in to this PC
 Set.
 = Puesto.
 A reset code would go to {0}
-= Un código para restablecerlo iría a {0}
+= Código de cambio a {0}
 No email for a reset code
 = Sin correo para un código de restablecimiento
 Starts by

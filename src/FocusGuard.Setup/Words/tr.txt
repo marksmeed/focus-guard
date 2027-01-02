@@ -162,11 +162,11 @@ Closes programs you haven’t allowed
 Yes, send names
 = Evet, adları gönder
 So we can answer quickly
-= Hızlı yanıt verebilmemiz için
+= Hızlı yanıt için
 No, send nothing
-= Hayır, hiçbir şey gönderme
+= Hayır, gönderme
 You can change this later
-= Bunu sonra değiştirebilirsiniz
+= Sonra değiştirilebilir
 Yes, look them up
 = Evet, araştır
 Bad ones close
@@ -318,7 +318,7 @@ Everyone who signs in to this PC
 Set.
 = Ayarlandı.
 A reset code would go to {0}
-= Sıfırlama kodu {0} adresine gider
+= Yedek kod: {0}
 No email for a reset code
 = Sıfırlama kodu için e-posta yok
 Starts by

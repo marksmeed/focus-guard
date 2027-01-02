@@ -162,11 +162,11 @@ Closes programs you haven’t allowed
 Yes, send names
 = Tak, wysyłaj nazwy
 So we can answer quickly
-= Abyśmy mogli szybko odpowiedzieć
+= Szybciej odpowiemy
 No, send nothing
 = Nie, nic nie wysyłaj
 You can change this later
-= Możesz to później zmienić
+= Możesz to zmienić
 Yes, look them up
 = Tak, sprawdzaj je
 Bad ones close
@@ -318,7 +318,7 @@ Everyone who signs in to this PC
 Set.
 = Ustawiono.
 A reset code would go to {0}
-= Kod resetowania trafi na adres {0}
+= Kod zapasowy na {0}
 No email for a reset code
 = Brak e-maila do kodu resetowania
 Starts by

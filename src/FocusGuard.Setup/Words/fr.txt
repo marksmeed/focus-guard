@@ -142,7 +142,7 @@ Cancel
 Update
 = Mettre à jour
 To version {0}, keeping settings
-= Vers la version {0}, en gardant les réglages
+= Vers la {0}, réglages gardés
 Make my child’s Windows account an administrator again
 = Rendre à mon enfant ses droits d’administrateur Windows
 Remove FocusCollie
@@ -156,17 +156,17 @@ Learn about this PC first (recommended)
 Only closes what you block or give times
 = Ferme seulement ce que vous bloquez ou limitez à des horaires
 Skip learning and start blocking now
-= Passer l’apprentissage et commencer le blocage maintenant
+= Passer l’apprentissage et bloquer maintenant
 Closes programs you haven’t allowed
 = Ferme les programmes que vous n’avez pas autorisés
 Yes, send names
-= Oui, envoyer les noms
+= Oui, les envoyer
 So we can answer quickly
-= Pour que nous puissions répondre vite
+= Pour répondre vite
 No, send nothing
-= Non, ne rien envoyer
+= Non, rien envoyer
 You can change this later
-= Vous pourrez changer ça plus tard
+= Modifiable plus tard
 Yes, look them up
 = Oui, les rechercher
 Bad ones close
@@ -318,7 +318,7 @@ Everyone who signs in to this PC
 Set.
 = Défini.
 A reset code would go to {0}
-= Un code de réinitialisation serait envoyé à {0}
+= Code de secours à {0}
 No email for a reset code
 = Pas d’e-mail pour un code de réinitialisation
 Starts by
