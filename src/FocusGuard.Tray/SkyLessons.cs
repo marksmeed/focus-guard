@@ -156,7 +156,7 @@ internal sealed class SkyLessons : Panel
                 var font = lesson.Over ? plain : bold;
                 var room = Math.Min(column / 3, TextRenderer.MeasureText(g, lesson.Room, hint, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width + 2);
                 TextRenderer.DrawText(g, lesson.At, font, new Rectangle(x, top, time, _row), lesson.Over ? Theme.TextSecondary : Theme.Accent, line);
-                TextRenderer.DrawText(g, lesson.Subject, font, new Rectangle(x + time, top, column - time - room - Px(6), _row), lesson.Over ? Theme.TextSecondary : Theme.Text, line);
+                TextRenderer.DrawText(g, Words.Theirs(lesson.Subject), font, new Rectangle(x + time, top, column - time - room - Px(6), _row), lesson.Over ? Theme.TextSecondary : Theme.Text, line);
                 TextRenderer.DrawText(g, lesson.Room, hint, new Rectangle(x + column - room, top, room, _row), Theme.TextSecondary, line | TextFormatFlags.Right);
             }
         }

@@ -1,6 +1,8 @@
 // The phone's end of the link to a PC: pairing, sealing and the relay. See docs/phone-link.md.
 // The keys are made so that even this page can't read them back out, and are kept in the browser's own storage.
 
+import { inOurWords, inPcWords } from './rules.js';
+
 const RELAY = '/api/relay.php';
 const text = new TextEncoder();
 const untext = new TextDecoder();
@@ -47,8 +49,8 @@ async function stored(mode, use, store = 'pcs') {
     tx.onerror = tx.onabort = () => fail(tx.error);
   });
 }
-export const loadPcs = () => stored('readonly', s => s.getAll());
-export const savePc = ({ line, lineWorks, ...pc }) => stored('readwrite', s => s.put({ ...pc, data: { ...pc.data, preview: undefined } })); // Pictures of websites aren't kept on the phone.
+export const loadPcs = async () => (await stored('readonly', s => s.getAll())).map(pc => ({ ...pc, data: inOurWords(pc.data) }));
+export const savePc = ({ line, lineWorks, ...pc }) => stored('readwrite', s => s.put({ ...pc, data: { ...inPcWords(pc.data), preview: undefined } })); // Pictures of websites aren't kept on the phone.
 const deletePc = id => stored('readwrite', s => s.delete(id));
 /** For the app's own settings (see lock.js). Kept beside the keys, so one can't be cleared without the other. */
 export const appStore = {
@@ -159,7 +161,7 @@ export async function poll(pc, line = true) {
   pc.lineWorks = reply.lineWorks === true;
   pc.clock = reply.time - Date.now(); // How far this phone's clock is from the relay's.
   pc.seenAt = Date.now() - reply.pcSeen * 1000;
-  const changed = [];
+  const changed = [], news = {};
   for (const [slot, { version, body }] of Object.entries(reply.slots)) {
     pc.have[slot] = version;
     let snapshot;
@@ -167,9 +169,10 @@ export async function poll(pc, line = true) {
     catch { continue; } // Not sealed by this PC for this phone.
     if (snapshot.v <= (pc.v[slot] ?? 0)) continue; // An older one, sent again.
     pc.v[slot] = snapshot.v;
-    pc.data[slot] = snapshot.d;
+    news[slot] = snapshot.d;
     changed.push(slot);
   }
+  Object.assign(pc.data, inOurWords(news));
   if (changed.length) await savePc(pc);
   return changed;
 }

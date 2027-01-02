@@ -174,8 +174,8 @@ public static class SharedRules
         }
     }
 
-    private const string NoGroup = "Some of these rules are for an app group that isn't on this PC, so nothing was changed. Look at what's different again.";
-    private const string Newer = "Your PCs have different versions of FocusCollie. Nothing was changed. Update them, then try again.";
+    private const string NoGroup = "Some of these rules are for an app group that isn't on this PC, so nothing was changed. Look at the rules again first.";
+    private const string Newer = "This PC has a different version of FocusCollie, so nothing was changed. Update it, then try again.";
 
     /// <summary>
     /// The settings with these parts in place of this PC's own. All of them or, with an <see cref="ArgumentException"/> that says
@@ -186,7 +186,7 @@ public static class SharedRules
     public static LimiterConfig Use(LimiterConfig config, IReadOnlyDictionary<string, JsonElement> parts, IReadOnlyDictionary<string, string> saw)
     {
         var prints = Fingerprints(config);
-        if (parts.Keys.Any(p => saw.GetValueOrDefault(p) != prints.GetValueOrDefault(p))) throw new ArgumentException("The rules on this PC were changed since you looked, so nothing was replaced. Look at what's different again.");
+        if (parts.Keys.Any(p => saw.GetValueOrDefault(p) != prints.GetValueOrDefault(p))) throw new ArgumentException("The rules on this PC were changed since you looked, so nothing was changed. Look at them again first.");
         config = AppGroups.Ensure(config);
         foreach (var part in Parts.Where(parts.ContainsKey))
         {

@@ -144,6 +144,19 @@ function Press([string] $title, [string] $name, [int] $right = 0, [int] $down = 
         throw "'$name' isn't in '$title'. It has: $($all -join ' | ')"
     }
     $b = $found.Current.BoundingRectangle
+    # Further down or up a page that scrolls: a click there would miss it.
+    if ($title -eq $panel) {
+        $w = [Win]::Rect((Window $title))
+        foreach ($try in 1..12) {
+            $middle = $b.Y + $b.Height / 2
+            $turn = if ($middle -gt $w[1] + $w[3] - 40) { -240 } elseif ($middle -lt $w[1] + 30 -or ($found.Current.IsOffscreen -and $middle -lt $w[1] + $w[3] / 2)) { 240 } else { 0 }
+            if ($turn -eq 0) { break }
+            [Win]::Wheel($w[0] + 550, $w[1] + 450, $turn); Start-Sleep -Milliseconds 400
+            $now = $found.Current.BoundingRectangle
+            if ($now.Y -eq $b.Y) { break }
+            $b = $now
+        }
+    }
     [Win]::Click([int]($b.X + $b.Width / 2 + $right), [int]($b.Y + $b.Height / 2 + $down))
     Start-Sleep -Milliseconds 900
 }

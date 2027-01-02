@@ -54,10 +54,7 @@ internal sealed class BlockedDialog : ChromeForm
     private readonly Label _howLong = Theme.Label("How much more time?", Theme.BodyBold);
     private readonly Segmented _minutes = new() { Width = Px(DialogWidth - 106) };
     private readonly Label _result = new() { AutoSize = true, MaximumSize = PxSize(DialogWidth - 110, 0), Font = Theme.Body, ForeColor = Theme.Ok };
-    private readonly FlowLayoutPanel _buttons = new()
-    {
-        FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Bottom, Height = Px(58), BackColor = Theme.WindowBg, Padding = PxPad(16, 12, 16, 12),
-    };
+    private readonly ButtonRow _buttons = new(16);
     private readonly Panel _body = new() { Dock = DockStyle.Fill, BackColor = Color.White };
     private readonly System.Windows.Forms.Timer _tick = new() { Interval = 1000 };
     private readonly NoticeGroup _group = new();
@@ -227,6 +224,7 @@ internal sealed class BlockedDialog : ChromeForm
             AcceptButton = ask;
         }
 
+        _buttons.FitTo(Px(DialogWidth));
         ClientSize = new Size(Px(DialogWidth), Math.Max(y, _badge.Bottom + Px(16)) + Px(8) + _strip.Height + _buttons.Height + Px(2));
         ResumeLayout();
     }
@@ -239,8 +237,8 @@ internal sealed class BlockedDialog : ChromeForm
 
     private FlatButton AddButton(string text, FlatButton.Kind kind, string? glyph = null)
     {
-        var b = new FlatButton(text, kind, glyph) { Margin = PxPad(8, 0, 0, 0) };
-        _buttons.Controls.Add(b);
+        var b = new FlatButton(text, kind, glyph);
+        _buttons.Add(b);
         return b;
     }
 
@@ -254,13 +252,16 @@ internal sealed class BlockedDialog : ChromeForm
         var now = DateTimeOffset.Now;
         var rowHeight = Math.Max(Px(26), _title.Font.Height + Px(4));
         var width = _lines.Width - (_group.Items.Count > LinesShown ? SystemInformation.VerticalScrollBarWidth : 0);
+        // Two lines where the longest state there can be, which changes every second, needs them.
+        var stateWidth = Px(140);
+        if (HasCountdown) rowHeight = Math.Max(rowHeight, TextRenderer.MeasureText($"closes in {PcTimeRequests.Left(28)}", Theme.Body, new Size(stateWidth, 0), TextFormatFlags.WordBreak).Height + Px(2));
         var y = 0;
         foreach (var item in _group.Items)
         {
             var state = new Label
             {
                 AutoSize = false, Font = Theme.Body, ForeColor = Theme.TextSecondary, TextAlign = ContentAlignment.MiddleRight,
-                Size = new Size(Px(140), rowHeight), Location = new Point(width - Px(140), y), Text = StateOf(item, now),
+                Size = new Size(stateWidth, rowHeight), Location = new Point(width - stateWidth, y), Text = StateOf(item, now),
             };
             Control name;
             if (choosing && !item.Asked)
@@ -277,7 +278,7 @@ internal sealed class BlockedDialog : ChromeForm
             name.Font = Theme.BodyBold;
             name.ForeColor = Theme.Text;
             name.Text = item.Name.Replace("&", "&&");
-            name.Bounds = new Rectangle(0, y, width - Px(144), rowHeight);
+            name.Bounds = new Rectangle(0, y, width - stateWidth - Px(4), rowHeight);
             if (name is CheckBox box) box.AutoEllipsis = true;
             _lines.Controls.Add(name);
             _lines.Controls.Add(state);
@@ -405,7 +406,7 @@ internal sealed class BlockedDialog : ChromeForm
 }
 
 /// <summary>A thin amber bar that shrinks as the close time gets nearer.</summary>
-internal sealed class CountdownBar : Control
+internal sealed class CountdownBar : DrawnControl
 {
     private double _fraction = 1;
 

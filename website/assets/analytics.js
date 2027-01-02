@@ -26,7 +26,7 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setUpButton); else setUpButton();
 
-  if (!id || isOff() || !/^(www\.)?focusguard\.uk$/.test(location.hostname)) return;
+  if (!id || isOff() || !/^(www\.)?focus(guard|collie)\.uk$/.test(location.hostname)) return;
 
   // Google's script won't send anything unless it can write cookies, and its "no storage" setting (client_storage:
   // 'none') still wrote two when tried on 23 December 2026. So on these pages it gets a pretend cookie store, which is

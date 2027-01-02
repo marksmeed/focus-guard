@@ -7,7 +7,7 @@ namespace FocusGuard.Tray;
 /// <summary>Words about the parent's own Windows account that more than one place needs.</summary>
 internal static class ParentAccountWords
 {
-    public static string List(IReadOnlyList<string> names) => names.Count switch { 0 => "Your child", 1 => names[0], _ => string.Join(", ", names.SkipLast(1)) + " and " + names[^1] };
+    public static string List(IReadOnlyList<string> names) => names.Count switch { 0 => "Your child", 1 => Words.Theirs(names[0]), _ => string.Join(", ", names.SkipLast(1).Select(Words.Theirs)) + " and " + Words.Theirs(names[^1]) };
 
     public static string An(IReadOnlyList<string> children) => children.Count > 1 ? "ordinary accounts" : "an ordinary account";
 
@@ -16,7 +16,7 @@ internal static class ParentAccountWords
 
     /// <summary>The line on the card in Settings.</summary>
     public static string Card(ParentAccountInfo info) =>
-        info.Name is { } name
+        info.Name is { } own && Words.Theirs(own) is var name
             ? info.RestartNeeded ? $"{name} is your account. Restart the PC to finish: until then {List(info.Children)} can still change Windows’ settings."
             : info.ResetAt is { } at ? info.ResetReady ? $"You can now set a new password for {name} with a code from your email." : $"Someone asked for a new password for {name}. It can be set from {Format.When(at)}."
             : $"{name} is your account, and {List(info.Children)} {(info.Children.Count > 1 ? "have" : "has")} {An(info.Children)}."
@@ -149,7 +149,7 @@ internal sealed class ParentAccountRestartDialog : StyledDialog
         StartPosition = FormStartPosition.CenterParent;
         var children = ParentAccountWords.List(info.Children);
         Body.Controls.Add(UninstallDialog.Line($"Restart the PC to finish. Until then {children} can still change Windows’ settings.", Theme.Body, Theme.Text, 352));
-        Body.Controls.Add(UninstallDialog.Line($"{info.Name} is now on the sign-in screen, next to {children}. You don’t have to use it: Windows asks for its password when it’s needed.", Theme.Body, Theme.TextSecondary, 352));
+        Body.Controls.Add(UninstallDialog.Line($"{Words.Theirs(info.Name)} is now on the sign-in screen, next to {children}. You don’t have to use it: Windows asks for its password when it’s needed.", Theme.Body, Theme.TextSecondary, 352));
         AcceptButton = AddButton("Restart now", FlatButton.Kind.Primary, DialogResult.OK);
         CancelButton = AddButton("Later", FlatButton.Kind.Secondary, DialogResult.Cancel);
     }
@@ -215,14 +215,14 @@ internal sealed class ParentAccountManageDialog : StyledDialog
     }
 
     public void ShowChoices() => Page(null, null,
-        Text($"{_info.Name} is your account. {Children} {(_info.Children.Count > 1 ? "have" : "has")} {ParentAccountWords.An(_info.Children)}, with the same games and files as before."),
+        Text($"{Words.Theirs(_info.Name)} is your account. {Children} {(_info.Children.Count > 1 ? "have" : "has")} {ParentAccountWords.An(_info.Children)}, with the same games and files as before."),
         Link("I’ve forgotten the password", ShowForgotten),
         Link($"Make {Children} {(_info.Children.Count > 1 ? "administrators" : "an administrator")} again", ShowUndo));
 
     public void ShowForgotten()
     {
         var controls = new List<Control>();
-        if (_info.Phones.Count > 0) controls.Add(Text($"On {ParentAccountWords.List(_info.Phones)}, open FocusCollie, go to Settings and press “New password for {_info.Name}”."));
+        if (_info.Phones.Count > 0) controls.Add(Text($"On {ParentAccountWords.List(_info.Phones)}, open FocusCollie, go to Settings and press “New password for {Words.Theirs(_info.Name)}”."));
         if (_info.ResetAt is { } at)
         {
             if (!_info.ResetReady)
@@ -268,7 +268,7 @@ internal sealed class ParentAccountManageDialog : StyledDialog
                 var error = ParentAccounts.PasswordProblem(first.Text, _info.Name, _ => false) ?? (first.Text != second.Text ? "The two passwords don’t match." : null);
                 if (error is not null) { ShowError(error); return; }
                 if (await SendAsync(new IpcRequest { Command = IpcCommands.SetParentPassword, Word = word, Code = code.Text, Password = first.Text }, "Saving…") is null) return;
-                Done = $"{_info.Name} has a new password.";
+                Done = $"{Words.Theirs(_info.Name)} has a new password.";
                 DialogResult = DialogResult.OK;
             },
             Text("We’ve emailed you a code. It works for 15 minutes. " + ParentAccountWords.Forgets), Theme.Label("Code from the email", Theme.BodyBold), new FieldFrame(code, 160, 40) { Margin = PxPad(0, 4, 0, 8) },
@@ -285,8 +285,8 @@ internal sealed class ParentAccountManageDialog : StyledDialog
                 Done = $"{Children} {(_info.Children.Count > 1 ? "are administrators" : "is an administrator")} again, from the next sign-in.";
                 DialogResult = DialogResult.OK;
             },
-            Text($"{Children} will be able to change Windows’ settings and install programs again, from the next sign-in. Your account {_info.Name} stays on the PC."),
-            Theme.Label($"Password of {_info.Name}", Theme.BodyBold), password);
+            Text($"{Children} will be able to change Windows’ settings and install programs again, from the next sign-in. Your account {Words.Theirs(_info.Name)} stays on the PC."),
+            Theme.Label($"Password of {Words.Theirs(_info.Name)}", Theme.BodyBold), password);
     }
 
     private void ShowError(string error)

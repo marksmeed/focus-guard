@@ -155,11 +155,11 @@ internal sealed class HomeworkCardView : Card
             var right = tight ? buttons.Left - S(4) : panel.Width - S(192);
             var text = Math.Max(S(60), right - due - from - S(8));
             var colour = row.Done ? Theme.TextSecondary : Theme.Text;
-            if (row.Title.Length == 0) TextRenderer.DrawText(g, row.Subject, Theme.BodyBold, new Rectangle(due, 0, text, panel.Height), colour, one);
+            if (row.Title.Length == 0) TextRenderer.DrawText(g, Words.Theirs(row.Subject), Theme.BodyBold, new Rectangle(due, 0, text, panel.Height), colour, one);
             else
             {
-                TextRenderer.DrawText(g, row.Subject, Theme.BodyBold, new Rectangle(due, S(6), text, S(21)), colour, one);
-                TextRenderer.DrawText(g, row.Title, Theme.Body, new Rectangle(due, S(27), text, S(21)), Theme.TextSecondary, one);
+                TextRenderer.DrawText(g, Words.Theirs(row.Subject), Theme.BodyBold, new Rectangle(due, S(6), text, S(21)), colour, one);
+                TextRenderer.DrawText(g, Words.Theirs(row.Title), Theme.Body, new Rectangle(due, S(27), text, S(21)), Theme.TextSecondary, one);
             }
             // On two lines when it doesn't fit on one.
             const TextFormatFlags two = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak;
@@ -167,7 +167,7 @@ internal sealed class HomeworkCardView : Card
             TextRenderer.DrawText(g, row.From, Theme.Hint, new Rectangle(due + text + S(8), (panel.Height - tall) / 2, from, tall), Theme.TextSecondary, two | TextFormatFlags.EndEllipsis);
         };
         // The whole of a long one.
-        if (row.Title.Length > 30) new ToolTip().SetToolTip(panel, row.Title);
+        if (row.Title.Length > 30) new ToolTip().SetToolTip(panel, Words.Theirs(row.Title));
         return panel;
     }
 }

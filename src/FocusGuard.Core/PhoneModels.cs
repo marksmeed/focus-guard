@@ -27,6 +27,8 @@ public sealed record PairedPhone
     public DateOnly? WeekTold { get; init; }
     /// <summary>Don't tell this phone when the PC said it was turning off and wasn't heard from for two days.</summary>
     public bool NoAwayAlerts { get; init; }
+    /// <summary>The language the app is in on that phone, such as "de". Null for English, and for an app that doesn't say.</summary>
+    public string? Language { get; init; }
     /// <summary>Hash of the phone's password at the relay, so the PC can put the phone back if the relay loses its data.</summary>
     public string TokenHash { get; init; } = "";
 }
@@ -77,7 +79,7 @@ public sealed record PhoneCommand
     public long N { get; init; }
     /// <summary>Lets the phone match the result to what it asked.</summary>
     public string Id { get; init; } = "";
-    /// <summary>One of <see cref="IpcCommands"/>, or "setPush", "setChangeAlerts", "setWeekAlerts", "setAwayAlerts", "invite", "removePhone", "shareRules" or "useRules".</summary>
+    /// <summary>One of <see cref="IpcCommands"/>, or "setPush", "setChangeAlerts", "setWeekAlerts", "setAwayAlerts", "setPhoneLanguage", "invite", "removePhone", "shareRules" or "useRules".</summary>
     public string Do { get; init; } = "";
     public OverrideKind? Kind { get; init; }
     public string? Rule { get; init; }
@@ -88,6 +90,8 @@ public sealed record PhoneCommand
     public int Minutes { get; init; }
     /// <summary>For setParentLock: when the lock ends by itself. 0 for not at all, null to leave that as it is.</summary>
     public int? EndMinutes { get; init; }
+    /// <summary>For "setSiteLimit": the limit on Saturday and Sunday, when that is another one than Minutes. 0 for none.</summary>
+    public int? WeekendMinutes { get; init; }
     public bool? On { get; init; }
     /// <summary>The app's id from the apps list (<see cref="PhoneSnapshots.AppId"/>).</summary>
     public string? App { get; init; }
@@ -106,9 +110,11 @@ public sealed record PhoneCommand
     public string? Email { get; init; }
     public string? Phone { get; init; }
     public PushSubscription? Push { get; init; }
+    /// <summary>For "setPhoneLanguage".</summary>
+    public string? Language { get; init; }
     /// <summary>For "changesSeen": the time of the newest change the parent saw.</summary>
     public DateTimeOffset? SeenUpTo { get; init; }
-    /// <summary>For "shareRules" and "useRules": what this set of PCs is known by.</summary>
+    /// <summary>For "shareRules" and "useRules": what this set of PCs is known by. Null in "useRules" for a PC with rules of its own.</summary>
     public string? Set { get; init; }
     /// <summary>For "shareRules": the other PCs in it.</summary>
     public List<SharedPc>? Pcs { get; init; }
@@ -145,9 +151,11 @@ public static class PhoneSnapshots
     public static string AppId(string path) =>
         PhoneCrypto.Encode(SHA256.HashData(Encoding.UTF8.GetBytes(path.ToLowerInvariant()))[..9]);
 
-    public static object Now(StatusInfo s, LimiterConfig config, string pcName, IEnumerable<PhoneSummary> phones, string phoneId, IEnumerable<PhoneResult> results, Weeks? weeks = null, bool quiet = false, SelfCheckInfo? check = null, DateTimeOffset? at = null, RuleSharing? sharing = null) => new
+    public static object Now(StatusInfo s, LimiterConfig config, string pcName, IEnumerable<PhoneSummary> phones, string phoneId, IEnumerable<PhoneResult> results, Weeks? weeks = null, bool quiet = false, SelfCheckInfo? check = null, DateTimeOffset? at = null, RuleSharing? sharing = null, string? language = null) => new
     {
         pc = pcName,
+        // What this phone last said, so that the app can tell when it is in another one now.
+        language = language ?? "en",
         child = config.EnforcedUsers.FirstOrDefault() is { Length: > 0 } user ? user.Split('\\').Last() : null,
         enabled = s.Enabled,
         mode = s.Mode,
@@ -158,7 +166,7 @@ public static class PhoneSnapshots
             .GroupBy(u => (u.name.ToLowerInvariant(), u.same)).Select(g => g.OrderBy(u => u.until).First()).Select(u => new { u.rule, u.name, u.until }).ToList(),
         requests = s.PendingRequests.OrderByDescending(r => r.At).Select(r => new { rule = r.RuleId, name = Asks.Short(r.ItemName), minutes = r.Minutes, at = r.At, openUntil = r.OpenUntil }).ToList(),
         // Websites that were looked up, look fine and are blocked. Answered with "setSiteGroup" or "dismissSite".
-        questions = s.SiteQuestions.Count == 0 ? null : s.SiteQuestions.Take(20).Select(q => new { site = q.Site, about = q.About, groupId = q.GroupId, group = q.GroupName }).ToList(),
+        questions = s.SiteQuestions.Count == 0 ? null : s.SiteQuestions.Take(20).Select(q => new { site = q.Site, about = Words.In(language, q.About), groupId = q.GroupId, group = q.GroupName }).ToList(),
         groups = s.Groups.Select(g => new { id = g.Id, name = g.Name, limit = g.AlwaysAllowed ? null : s.LimitToday.TryGetValue(g.Id, out var l) ? l : (int?)null, always = g.AlwaysAllowed ? true : (bool?)null, homework = g.InHomework && !g.AlwaysAllowed ? true : (bool?)null, closedInHomework = g.AlwaysAllowed && !g.InHomework ? true : (bool?)null, used = s.UsedToday.GetValueOrDefault(g.Id) / 60 }).ToList(),
         // Websites with a daily limit of their own, and today's revision.
         siteLimits = !s.WebsitesOn || s.SiteLimitsToday.Count == 0 ? null : s.SiteLimitsToday.Where(l => l.LimitMinutes is not null).Select(l => new { name = l.Name, limit = l.LimitMinutes, used = l.UsedSeconds / 60 }).ToList(),
@@ -180,6 +188,9 @@ public static class PhoneSnapshots
         maxMinutes = Override.MaxMinutes,
         // Always there too. The rules themselves are in a snapshot of their own.
         sharing = new { set = sharing?.Set, pcs = sharing?.With.Select(p => new { id = p.Id, name = p.Name }).ToList() },
+        // The phone can set times, limits, rewards and holidays here ("useRules", also without other PCs), and needs to know them in this format.
+        settings = SharedRules.Format,
+        autoSort = s.AutoSortApps,
         previews = true, // This PC can send pictures of websites ("previewSite").
         pinResetAt = s.PinResetAt,
         pinResetReady = s.PinResetReady,
@@ -200,19 +211,19 @@ public static class PhoneSnapshots
         learning = s.Learning is { } l ? new { until = l.Until, finished = l.Finished, early = l.Early, suggestions = l.NeedYou, unknown = l.Unknown, choose = l.Choose } : null,
         version = s.AppVersion,
         // Also tells the app that it can ask this PC to look ("checkForUpdates"). Without the percentage, which would be news every second.
-        update = s.UpdatePercent is null ? s.UpdateStatus : "Downloading a new version…",
+        update = Words.In(language, s.UpdatePercent is null ? s.UpdateStatus : "Downloading a new version…"),
         phones = phones.Select(p => new { id = p.Id, name = p.Name, you = p.Id == phoneId, alerts = p.Alerts, changes = p.ChangeAlerts, week = p.WeekAlerts, away = p.AwayAlerts }).ToList(),
         // What FocusGuard changed by itself and nobody has looked at yet.
         changes = new { count = s.ChangesUnseen, upTo = s.ChangesUpTo },
         // When it was changes every 10 minutes, which isn't news on its own.
         check = check is null ? null : new
         {
-            running = !quiet && check.Running, at = quiet ? null : check.Last?.At, summary = Core.SelfCheck.Summary(check.Last),
-            lines = check.Last is null ? null : Core.SelfCheck.Lines(check.Last).Select(l => new { name = l.Name, ok = l.Ok, said = l.Said }).ToList(),
+            running = !quiet && check.Running, at = quiet ? null : check.Last?.At, summary = Words.In(language, Core.SelfCheck.Summary(check.Last)),
+            lines = check.Last is null ? null : Core.SelfCheck.Lines(check.Last).Select(l => new { name = Words.In(language, l.Name), ok = l.Ok, said = Words.In(language, l.Said) }).ToList(),
         },
         // This week changes every minute, so it is left out when only looking whether there is news.
         weeks = weeks is null ? null : new { @this = quiet ? null : Week(weeks.This), last = Week(weeks.Last) },
-        results = results.ToList(),
+        results = results.Select(r => r.Error is null ? r : r with { Error = Words.In(language, r.Error) }).ToList(),
     };
 
     private static object Week(WeekSummary w) => new
@@ -239,13 +250,14 @@ public static class PhoneSnapshots
             group = a.Group,
             groupId = a.GroupId,
             isNew = a.IsUnsorted ? true : (bool?)null,
+            homework = a.InHomework ? true : (bool?)null,
         }).ToList(),
         rules = s.Rules.Where(r => !s.NeverCloses(r) && (r.Kind != RuleKind.Site || s.WebsitesOn)).Select(r => new { id = r.Id, name = r.Name, kind = r.Kind, groupId = r.Group == Group.Scheduled ? r.GroupId : null, same = r.Same })
             .Concat(s.OnlyLimited().Select(l => new { id = l.RuleId, name = l.Name, kind = RuleKind.Site, groupId = (string?)null, same = (string?)null })).ToList(),
     };
 
     /// <summary>The Websites page. Leaves out visits, which would mean sending the whole list again each time a page is opened.</summary>
-    public static object Sites(StatusInfo s)
+    public static object Sites(StatusInfo s, string? language = null)
     {
         var room = MaxSitesLength;
         // Sites with a rule first, then the ones opened most recently, in case the list is too long.
@@ -257,44 +269,50 @@ public static class PhoneSnapshots
             group = x.Group,
             groupId = x.GroupId,
             rule = x.RuleId,
-            list = x.ListName,
+            list = x.ListName is { } inList ? Words.In(language, inList) : null,
+            homework = x.InHomework ? true : (bool?)null,
         }).TakeWhile(x => (room -= JsonSerializer.Serialize(x, Json).Length + 1) > 0).OrderBy(x => x.site, StringComparer.Ordinal).ToList();
         return new
         {
             on = s.WebsitesOn,
             defaultGroup = s.SiteDefaultGroup,
-            problem = s.SiteListsProblem,
+            problem = s.SiteListsProblem is { } problem ? Words.In(language, problem) : null,
             // Browsers the rules don't work in that the parent has allowed, to mention before turning the rules on.
             otherBrowsers = Browsers.AllowedOthers(s.SeenApps),
             otherBrowsersBlocked = s.OtherBrowsersBlocked,
             // The rules work in Firefox too.
             firefox = FirefoxRules.Ready,
-            lists = s.SiteLists.Select(l => new { site = l.Id, name = l.Name, group = l.Group, groupId = l.GroupId, count = l.Count }).ToList(),
+            lists = s.SiteLists.Select(l => new { site = l.Id, name = Words.In(language, l.Name), group = l.Group, groupId = l.GroupId, count = l.Count, homework = l.InHomework ? true : (bool?)null, serious = SiteListGroups.FromId(l.Id)?.Serious == true ? true : (bool?)null }).ToList(),
             sites,
         };
     }
 
-    /// <summary>The rules this PC has in common with others, whole, so that the phone can compare them itself.</summary>
+    /// <summary>The rules of this PC, whole, so that the phone can show and change them, and compare them with those of others itself.</summary>
+    /// <param name="sharing">Null when this PC has rules of its own.</param>
     /// <param name="locks">Every account on this PC, if account hours would lock all of them.</param>
-    public static object Rules(RuleSharing sharing, LimiterConfig config, List<string>? locks = null)
+    public static object Rules(RuleSharing? sharing, LimiterConfig config, List<string>? locks = null)
     {
-        var rules = new { set = sharing.Set, format = SharedRules.Format, changed = sharing.Changed, prints = SharedRules.Fingerprints(config), parts = SharedRules.Read(config), locks };
-        return JsonSerializer.SerializeToUtf8Bytes(rules, Json).Length <= MaxRulesLength ? rules : new { set = sharing.Set, format = SharedRules.Format, tooBig = true };
+        var rules = new { set = sharing?.Set, format = SharedRules.Format, changed = sharing?.Changed, prints = SharedRules.Fingerprints(config), parts = SharedRules.Read(config), locks };
+        return JsonSerializer.SerializeToUtf8Bytes(rules, Json).Length <= MaxRulesLength ? rules : new { set = sharing?.Set, format = SharedRules.Format, tooBig = true };
     }
 
-    public static object Activity(IEnumerable<ActivityEntry> entries, StatusInfo s, LimiterConfig config)
+    public static object Activity(IEnumerable<ActivityEntry> entries, StatusInfo s, LimiterConfig config, string? language = null)
     {
         var closed = new ClosedItems(s, config);
-        return new { items = entries.Take(MaxActivity).Select(e => Entry(e, closed.Find(e))).ToList() };
+        return new { items = entries.Take(MaxActivity).Select(e => Entry(e, closed.Find(e), language)).ToList() };
     }
 
-    private static object Entry(ActivityEntry e, ClosedItems.Item? item) => new
+    private static object Entry(ActivityEntry e, ClosedItems.Item? item, string? language) => new
     {
-        at = e.At, kind = e.Kind, name = Asks.Short(e.ItemName), detail = e.Detail, undo = e.CanUndo ? e.RuleId : null, notThis = e.CanUndo ? e.NotThis : null,
+        at = e.At, kind = e.Kind, name = Asks.Short(e.ItemName), detail = e.Detail, undo = e.CanUndo ? e.RuleId : null, notThis = e.CanUndo && e.NotThis is { } not ? Words.In(language, not) : null,
+        // The same in the language of the phone. The app shows these, and goes by the ones above, which are always in English.
+        shownName = e.Kind is ActivityType.Visited or ActivityType.Searched ? null : Shown(Asks.Short(e.ItemName), language), shownDetail = Shown(e.Detail, language),
         // For something that was closed: what to unlock to allow it, or that it opens anyway by now, or that it isn't certain.
         rule = item?.RuleId, ruleName = item?.Name is { } name && Asks.Short(name) is var allows && allows != Asks.Short(e.ItemName) ? allows : null,
         open = item is { Open: true } ? true : (bool?)null, unsure = item is { Unsure: true } ? true : (bool?)null,
     };
+
+    private static string? Shown(string? text, string? language) => text is not null && Words.In(language, text) is var words && words != text ? words : null;
 
     private static string RuleName(StatusInfo s, string? ruleId)
     {

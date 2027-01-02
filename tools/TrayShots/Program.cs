@@ -2,6 +2,17 @@ using System.Drawing.Imaging;
 using System.Reflection;
 using FocusGuard.Core;
 using FocusGuard.Tray;
+using Button = System.Windows.Forms.Button;
+using CheckBox = System.Windows.Forms.CheckBox;
+using ComboBox = System.Windows.Forms.ComboBox;
+using ContextMenuStrip = System.Windows.Forms.ContextMenuStrip;
+using Form = System.Windows.Forms.Form;
+using Label = System.Windows.Forms.Label;
+using LinkLabel = System.Windows.Forms.LinkLabel;
+using ListView = System.Windows.Forms.ListView;
+using Panel = System.Windows.Forms.Panel;
+using TextBox = System.Windows.Forms.TextBox;
+using TextRenderer = System.Windows.Forms.TextRenderer;
 
 namespace TrayShots;
 
@@ -43,6 +54,9 @@ internal static class Program
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         var folder = Directory.CreateDirectory(args[0]).FullName;
+        Fit.SpeakAsAsked();
+        var cut = new HashSet<string>();
+        FocusGuard.Tray.TextRenderer.CutOff = text => { if (cut.Add(text)) Console.WriteLine("CUT " + text.Replace("\n", " / ")); };
         if (!Fit.RightScaling(args.ElementAtOrDefault(1))) return 1;
         using var form = new ParentForm("1234");
         form.Show();
@@ -171,6 +185,7 @@ internal static class Program
         AppsView("All");
         Page("apps-games");
         picker.Selected = null;
+        CheckGroupCounts();
         typeof(AppsPage).GetField("_showNeeded", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(apps, true);
         AppsView("All");
         Page("apps-needed");
@@ -727,7 +742,7 @@ internal static class Program
                 go.Invoke(cover, new[] { Enum.ToObject(go.GetParameters()[0].ParameterType, 1) });
                 SaveWindow("cover-ask" + name, cover);
                 go.Invoke(cover, new[] { Enum.ToObject(go.GetParameters()[0].ParameterType, 2) });
-                typeof(PcCover).GetMethod("Result", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(cover, new object[] { false, "That PIN isn't right. Try again." });
+                typeof(PcCover).GetMethod("Result", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(cover, new object[] { false, "Wrong PIN." });
                 SaveWindow("cover-parent" + name, cover);
                 cover.Finish();
             }
@@ -763,8 +778,8 @@ internal static class Program
                 foreach (Control arrow in card.Controls) if (arrow.Visible && !card.ClientRectangle.Contains(arrow.Bounds)) Fault($"cover-lessons-{children}{name}: an arrow is outside the card");
                 foreach (Control c in cover.Controls) if (c != card && c.Visible && c.Bounds.IntersectsWith(card.Bounds)) Fault($"cover-lessons-{children}{name}: {c.GetType().Name} \"{c.Text}\" is over the lessons");
                 var arrows = card.Controls.OfType<SkyArrow>().ToList();
-                arrows.Single(a => a.AccessibleName == "The next school day").PerformClick();
-                if (children > 2) arrows.Single(a => a.AccessibleName == "The next child").PerformClick();
+                arrows.Single(a => a.AccessibleName == Words.Tr("The next school day")).PerformClick();
+                if (children > 2) arrows.Single(a => a.AccessibleName == Words.Tr("The next child")).PerformClick();
                 SaveWindow($"cover-lessons-{children}-next{name}", cover);
                 go.Invoke(cover, new[] { Enum.ToObject(go.GetParameters()[0].ParameterType, 2) });
                 if (card.Visible) Fault($"cover-lessons-{children}{name}: the lessons are still there behind the PIN");
@@ -997,6 +1012,31 @@ internal static class Program
             return false;
         }
 
+        // The list of groups on Apps and on Websites: choosing one group leaves the numbers beside the others as they were.
+        void CheckGroupCounts()
+        {
+            const BindingFlags inside = BindingFlags.Instance | BindingFlags.NonPublic;
+            var websites = (WebsitesPage)typeof(ParentForm).GetField("_websites", inside)!.GetValue(form)!;
+            SiteSummary Site(string name, string group) => new() { Site = name + ".com", Name = name, Domains = new() { name + ".com" }, RuleId = name, Group = Group.Scheduled, GroupId = group };
+            form.ShowStatus(learning with { Sites = new() { Site("game-one", "games"), Site("game-two", "games"), Site("chat", "social") } });
+            foreach (var page in new Control[] { apps, websites })
+            {
+                var groups = (GroupPicker)page.GetType().GetField("_groups", inside)!.GetValue(page)!;
+                string Counts(string? selected)
+                {
+                    groups.Selected = selected;
+                    page.GetType().GetMethod("Fill", inside)!.Invoke(page, null);
+                    return string.Join(", ", all.Select(g => $"{g.Name} {groups.CountOf(g.Id)}"));
+                }
+                var (none, games) = (Counts(null), Counts("games"));
+                var ok = none == games && groups.CountOf("games") > 0 && groups.CountOf("social") > 0;
+                Console.WriteLine($"{(ok ? "PASS" : "FAULT")} group counts on {page.GetType().Name}: {none}; with Games chosen: {games}");
+                if (!ok) faults++;
+                Counts(null);
+            }
+            form.ShowStatus(learning);
+        }
+
         // Copying another group's times: shown but not saved, with the open group's own name, and a refresh keeps it.
         void CheckCopyTimes()
         {
@@ -1029,7 +1069,7 @@ internal static class Program
 
             using (var menu = (ContextMenuStrip)Call("CopyMenu")!)
             {
-                Expect(menu.Items.Cast<ToolStripItem>().Select(i => i.Text).SequenceEqual(new[] { "Games", "Tools && more" }), "the menu lists the other groups");
+                Expect(menu.Items.Cast<ToolStripItem>().Select(i => i.Text).SequenceEqual(new[] { Words.Tr("Games"), "Tools && more" }), "the menu lists the other groups");
                 menu.Show(form, new Point(300, 300));
                 Application.DoEvents();
                 using (var picture = new Bitmap(menu.Width, menu.Height))
@@ -1044,7 +1084,7 @@ internal static class Program
             }
             Expect(Times(grid) == Times(expected), "the chart shows the other group's times");
             Expect(((Segmented)Field("_limit")).SelectedValue is 45 && ((Segmented)Field("_weekendLimit")).SelectedValue is 180, "both daily limits are copied, a custom one too");
-            Expect(((TextBox)Field("_groupName")).Text == "Social" && (string)Field("_groupId") == "social", "the open group keeps its name");
+            Expect(((TextBox)Field("_groupName")).Text == Words.Tr("Social") && (string)Field("_groupId") == "social", "the open group keeps its name");
             Expect(((FlatButton)Field("_saveGroup")).Enabled, "it waits for Save changes");
             form.ShowStatus(three);
             Expect(Times(grid) == Times(expected), "a refresh keeps the copied times");
@@ -1114,8 +1154,10 @@ internal static class Program
             Application.DoEvents();
             using var picture = new Bitmap(form.Width, form.Height);
             form.DrawToBitmap(picture, new Rectangle(Point.Empty, form.Size));
-            picture.Save(Path.Combine(folder, name + ".png"), ImageFormat.Png);
+            var file = Path.Combine(folder, name + ".png");
+            picture.Save(file, ImageFormat.Png);
             Console.WriteLine($"{name}: page {phones.Width} x {phones.Height}");
+            if (Words.Language != "en") Console.WriteLine($"SHOT {name} {Convert.ToBase64String(File.ReadAllBytes(file))}");
             Check(name, phones);
         }
 

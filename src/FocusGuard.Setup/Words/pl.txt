@@ -1,0 +1,535 @@
+# FocusCollie in pl. English first, then the same after "= ". How it works: docs/languages.md.
+
+# Installer.cs
+Copying FocusCollie into Program Files…
+= Kopiowanie FocusCollie do folderu programów…
+FocusCollie didn’t install, because another program stopped {0} from being replaced.
+= FocusCollie nie został zainstalowany, bo inny program nie pozwolił zastąpić {0}.
+Keeping your settings from before.
+= Twoje wcześniejsze ustawienia pozostają.
+Creating the settings folder…
+= Tworzenie folderu ustawień…
+Could not save the settings.
+= Nie udało się zapisać ustawień.
+Creating the two FocusCollie services…
+= Tworzenie dwóch usług FocusCollie…
+Note: maintenance mode ends by itself within 30 minutes.
+= Uwaga: tryb konserwacji zakończy się sam w ciągu 30 minut.
+Starting the tray icon for every user at sign-in…
+= Uruchamianie ikony obok zegara dla każdego przy logowaniu…
+Done.
+= Gotowe.
+This Setup doesn't contain FocusCollie.
+= Ten instalator nie zawiera FocusCollie.
+Download it again.
+= Pobierz go ponownie.
+Asking FocusCollie to pause for the update…
+= Wstrzymywanie FocusCollie na czas aktualizacji…
+FocusCollie refused.
+= FocusCollie odmówił.
+Stopping FocusCollie…
+= Zatrzymywanie FocusCollie…
+Copying the new version…
+= Kopiowanie nowej wersji…
+Putting the old version back…
+= Przywracanie starej wersji…
+The update didn’t install, and Windows wouldn’t let the old version be put back.
+= Aktualizacja nie została zainstalowana, a Windows nie pozwolił przywrócić starej wersji.
+FocusCollie does that itself within 25 minutes; nothing is blocked until then.
+= FocusCollie zrobi to sam w ciągu 25 minut; do tego czasu nic nie jest blokowane.
+Starting FocusCollie again…
+= Ponowne uruchamianie FocusCollie…
+Note: FocusCollie didn't start ({0}).
+= Uwaga: FocusCollie się nie uruchomił ({0}).
+Note: maintenance mode ends by itself within 15 minutes.
+= Uwaga: tryb konserwacji zakończy się sam w ciągu 15 minut.
+The update didn’t install, because another program stopped {0} from being replaced.
+= Aktualizacja nie została zainstalowana, bo inny program nie pozwolił zastąpić {0}.
+The version you had is still there.
+= Wersja, która była wcześniej, nadal tam jest.
+The update didn’t install: {0}
+= Aktualizacja nie została zainstalowana: {0}
+Your settings and apps list are unchanged.
+= Ustawienia i lista aplikacji pozostały bez zmian.
+{0} can do this: check its rules for FocusCollie, restart the PC, and run Setup again.
+= Może to powodować {0}: sprawdź jego reguły dla FocusCollie, uruchom komputer ponownie i jeszcze raz włącz instalator.
+Security software can do this: check its rules for FocusCollie, restart the PC, and run Setup again.
+= Może to powodować program zabezpieczający: sprawdź jego reguły dla FocusCollie, uruchom komputer ponownie i jeszcze raz włącz instalator.
+Note: Setup may not end what hangs ({0}).
+= Uwaga: instalator może nie zdołać zamknąć tego, co się zawiesiło ({0}).
+Note: {0} was still running, so Setup ended it.
+= Uwaga: {0} nadal działał, więc instalator go zamknął.
+Note: {0} is still running, and Setup couldn't end it ({1}).
+= Uwaga: {0} nadal działa, a instalator nie mógł go zamknąć ({1}).
+FocusCollie is installing an update itself.
+= FocusCollie sam instaluje właśnie aktualizację.
+Waiting for it to finish…
+= Czekam, aż skończy…
+FocusCollie is still installing an update itself.
+= FocusCollie nadal sam instaluje aktualizację.
+Restart the PC, wait 10 minutes, and run Setup again if it is still needed.
+= Uruchom komputer ponownie, poczekaj 10 minut i w razie potrzeby jeszcze raz włącz instalator.
+FocusCollie didn’t answer when Setup asked it to pause, so nothing was changed.
+= FocusCollie nie odpowiedział, gdy instalator poprosił go o wstrzymanie, więc nic nie zostało zmienione.
+Restart the PC and run Setup again.
+= Uruchom komputer ponownie i jeszcze raz włącz instalator.
+FocusCollie paused but couldn’t get ready for the update.
+= FocusCollie się wstrzymał, ale nie mógł przygotować się do aktualizacji.
+Setup is doing that…
+= Robi to instalator…
+FocusCollie Setup
+= Instalator FocusCollie
+Windows didn’t allow it.
+= Windows na to nie pozwolił.
+FocusCollie couldn’t get ready for the update, so nothing was changed.
+= FocusCollie nie mógł przygotować się do aktualizacji, więc nic nie zostało zmienione.
+FocusCollie isn’t answering.
+= FocusCollie nie odpowiada.
+Starting it again, which can take a few minutes…
+= Uruchamiam go ponownie, to może potrwać kilka minut…
+FocusCollie isn’t answering and couldn’t be started.
+= FocusCollie nie odpowiada i nie udało się go uruchomić.
+Making your child’s account an administrator again…
+= Przywracanie uprawnień administratora kontu dziecka…
+{0} Nothing was removed.
+= {0} Nic nie zostało usunięte.
+FocusCollie couldn’t change the accounts.
+= FocusCollie nie mógł zmienić kont.
+Nothing was removed.
+= Nic nie zostało usunięte.
+Asking FocusCollie to pause so it can be removed…
+= Wstrzymywanie FocusCollie, aby można go było usunąć…
+FocusCollie couldn’t pause, so nothing was removed.
+= FocusCollie nie mógł się wstrzymać, więc nic nie zostało usunięte.
+Run this Setup again and choose Update, then remove FocusCollie.
+= Uruchom ponownie ten instalator, wybierz „Aktualizuj”, a potem usuń FocusCollie.
+Stopping and removing the services…
+= Zatrzymywanie i usuwanie usług…
+Deleting the program files…
+= Usuwanie plików programu…
+Deleting your settings and apps list…
+= Usuwanie ustawień i listy aplikacji…
+FocusCollie has stopped, but couldn't be deleted from {0}.
+= FocusCollie się zatrzymał, ale nie udało się go usunąć z {0}.
+FocusCollie has been removed, but Windows wouldn't delete a copy of its settings.
+= FocusCollie został usunięty, ale Windows nie usunął kopii jego ustawień.
+FocusCollie has been removed.
+= FocusCollie został usunięty.
+Your settings were kept.
+= Ustawienia zostały zachowane.
+Homework
+= Lekcje
+Note: couldn't copy the uninstaller ({0}).
+= Uwaga: nie udało się skopiować programu odinstalowującego ({0}).
+Note: couldn't add FocusCollie to the Apps list ({0}).
+= Uwaga: nie udało się dodać FocusCollie do listy aplikacji ({0}).
+No reply from FocusCollie.
+= Brak odpowiedzi od FocusCollie.
+The FocusCollie service isn't answering.
+= Usługa FocusCollie nie odpowiada.
+{0} {1} failed (exit {2}).
+= {0} {1}: niepowodzenie (kod {2}).
+
+# SetupForm.cs
+Everyone
+= Wszyscy
+Back
+= Wstecz
+Next
+= Dalej
+Cancel
+= Anuluj
+Update
+= Aktualizuj
+To version {0}, keeping settings
+= Do wersji {0}, z zachowaniem ustawień
+Make my child’s Windows account an administrator again
+= Przywróć uprawnienia administratora kontu Windows dziecka
+Remove FocusCollie
+= Usuń FocusCollie
+Take it off this PC
+= Usuń go z tego komputera
+Keep my settings and apps list, in case I install it again
+= Zachowaj ustawienia i listę aplikacji na wypadek reinstalacji
+Learn about this PC first (recommended)
+= Najpierw poznaj ten komputer (zalecane)
+Only closes what you block or give times
+= Zamyka tylko to, co zablokujesz lub czemu ustalisz godziny
+Skip learning and start blocking now
+= Pomiń poznawanie i zacznij blokować teraz
+Closes programs you haven’t allowed
+= Zamyka programy, na które nie ma zgody
+Yes, send names
+= Tak, wysyłaj nazwy
+So we can answer quickly
+= Szybciej odpowiemy
+No, send nothing
+= Nie, nic nie wysyłaj
+You can change this later
+= Możesz to zmienić
+Yes, look them up
+= Tak, sprawdzaj je
+Bad ones close
+= Złe się zamykają
+No, thank you
+= Nie, dziękuję
+Stop anyone turning FocusCollie off, even administrators
+= Nie pozwalaj nikomu wyłączyć FocusCollie, nawet administratorom
+Show the code
+= Pokaż kod
+Close
+= Zamknij
+Minimise
+= Zminimalizuj
+Welcome
+= Witamy
+Child's account
+= Konto dziecka
+Parent PIN
+= PIN rodzica
+Learning
+= Poznawanie
+Unknown programs
+= Nieznane programy
+Unknown websites
+= Nieznane strony
+Ready
+= Gotowe
+Installing
+= Instalacja
+Your phone
+= Twój telefon
+Done
+= Gotowe
+Choose
+= Wybór
+Removing
+= Usuwanie
+Updating
+= Aktualizacja
+FocusCollie is already on this PC
+= FocusCollie jest już na tym komputerze
+Choose what you'd like to do.
+= Wybierz, co chcesz zrobić.
+Welcome back to FocusCollie
+= Witamy ponownie w FocusCollie
+Your settings and apps list from before are still on this PC.
+= Wcześniejsze ustawienia i lista aplikacji są nadal na tym komputerze.
+Setup will put FocusCollie back and keep them.
+= Instalator przywróci FocusCollie i je zachowa.
+You'll need the parent PIN you used before.
+= Potrzebny będzie wcześniejszy PIN rodzica.
+Set up FocusCollie on this PC
+= Skonfiguruj FocusCollie na tym komputerze
+FocusCollie limits which apps your child can use, and when.
+= FocusCollie ogranicza, jakich aplikacji dziecko może używać i kiedy.
+You choose which apps are always allowed, allowed at set times, or blocked.
+= Ty wybierasz, które aplikacje są zawsze dozwolone, dozwolone w ustalonych godzinach lub zablokowane.
+It can learn about this PC first, so nothing you need is closed by mistake.
+= Może najpierw poznać ten komputer, aby nie zamknąć przez pomyłkę niczego potrzebnego.
+Whose account should FocusCollie look after?
+= Którego konta ma pilnować FocusCollie?
+Pick the account your child signs in with.
+= Wybierz konto, na które loguje się dziecko.
+Other accounts, like yours, aren't limited.
+= Inne konta, takie jak twoje, nie są ograniczane.
+Type a user name instead
+= Wpisz zamiast tego nazwę użytkownika
+Choose a parent PIN
+= Wybierz PIN rodzica
+PIN (4 to 12 digits)
+= PIN (od 4 do 12 cyfr)
+Type it again
+= Wpisz ponownie
+You'll need this to open the Parent panel or allow extra time.
+= Będzie potrzebny, aby otworzyć panel rodzica lub zezwolić na dodatkowy czas.
+Your email, in case you forget the PIN
+= Twój e-mail, na wypadek zapomnienia PIN-u
+Kept only on this PC.
+= Przechowywany tylko na tym komputerze.
+If you forget the PIN, FocusCollie can email you a one-time code.
+= Jeśli zapomnisz PIN, FocusCollie może wysłać ci e-mailem jednorazowy kod.
+Enter your parent PIN
+= Wpisz swój PIN rodzica
+Type the parent PIN you used before.
+= Wpisz wcześniejszy PIN rodzica.
+Install
+= Zainstaluj
+Remove
+= Usuń
+How should FocusCollie start?
+= Jak FocusCollie ma zacząć?
+FocusCollie spends up to 7 days learning about this PC, and tells you sooner if it has checked every app.
+= FocusCollie poznaje ten komputer do 7 dni i da znać wcześniej, jeśli sprawdzi każdą aplikację.
+Games, video and social apps it recognises open only at their set times, which you can change, and browsers such as Firefox and Opera are closed until you allow them.
+= Rozpoznane gry, aplikacje wideo i społecznościowe otwierają się tylko w swoich godzinach, które możesz zmienić, a przeglądarki takie jak Firefox i Opera są zamknięte, dopóki na nie nie zezwolisz.
+Nothing else is closed unless you block it.
+= Nic innego nie jest zamykane, chyba że to zablokujesz.
+It then says what each program does and what to do with it.
+= Potem mówi, do czego służy każdy program i co z nim zrobić.
+FocusCollie checks what is running first.
+= FocusCollie najpierw sprawdza, co jest uruchomione.
+Programs it doesn’t know stay open until you sort them.
+= Programy, których nie zna, pozostają otwarte, dopóki ich nie posortujesz.
+You can also end learning at any time in the Parent panel.
+= Poznawanie możesz też zakończyć w każdej chwili w panelu rodzica.
+Help identify unknown programs?
+= Pomóc rozpoznawać nieznane programy?
+This helps us tell you, and other parents, what they are.
+= Dzięki temu możemy powiedzieć tobie i innym rodzicom, czym one są.
+For example:
+= Na przykład:
+What is sent about one program
+= Co jest wysyłane o jednym programie
+Sound Helper, Example Audio Ltd, version 2.1
+= Sound Helper, Example Audio Ltd, wersja 2.1
+We also get facts that help us look it up: its product name and original file name, the kind of folder it is in, the maker’s folder names, the program that opens it, and the file’s fingerprint, which is usually the same on every PC.
+= Otrzymujemy też informacje, które pomagają nam to sprawdzić: nazwę produktu i pierwotną nazwę pliku, rodzaj folderu, nazwy folderów producenta, program, który to otwiera, oraz odcisk pliku, zwykle taki sam na każdym komputerze.
+This never includes websites, games, documents, account names, or anything that says whose PC it is.
+= Nigdy nie obejmuje to stron, gier, dokumentów, nazw kont ani niczego, co mówi, czyj to komputer.
+Names start going a few minutes after FocusCollie is installed.
+= Nazwy zaczną być wysyłane kilka minut po zainstalowaniu FocusCollie.
+You can take names off the list, or stop, in the Parent panel.
+= W panelu rodzica możesz usuwać nazwy z listy lub to zatrzymać.
+Look up unknown websites?
+= Sprawdzać nieznane strony?
+Some websites are too new or too small to be on FocusCollie’s lists.
+= Niektóre strony są zbyt nowe lub zbyt małe, aby być na listach FocusCollie.
+If you say yes, FocusCollie sends the name of a website it doesn’t know, such as example.com, so it can be looked up.
+= Jeśli się zgodzisz, FocusCollie wyśle nazwę strony, której nie zna, na przykład example.com, aby można ją było sprawdzić.
+If it turns out to be porn, gambling or another kind you block, it closes by itself.
+= Jeśli okaże się, że to pornografia, hazard lub coś innego, co blokujesz, strona zamknie się sama.
+Nothing is ever opened by itself.
+= Nic nigdy nie otwiera się samo.
+If it looks fine, you’re asked whether to allow it.
+= Jeśli wygląda w porządku, zapytamy, czy na nią zezwolić.
+Only the website’s name is sent, never the page or what was searched for.
+= Wysyłana jest tylko nazwa strony, nigdy konkretna podstrona ani to, czego szukano.
+We are never told your child’s name or your PC’s name.
+= Nigdy nie poznajemy imienia dziecka ani nazwy komputera.
+You can read the list of names in Settings, and turn this off whenever you like.
+= W Ustawieniach możesz przeczytać listę nazw i w każdej chwili to wyłączyć.
+Ready to install
+= Gotowe do instalacji
+Looks after
+= Pilnuje
+Everyone who signs in to this PC
+= Każdy, kto loguje się na tym komputerze
+Set.
+= Ustawiono.
+A reset code would go to {0}
+= Kod zapasowy na {0}
+No email for a reset code
+= Brak e-maila do kodu resetowania
+Starts by
+= Zaczyna od
+Blocking, after checking what is running
+= Blokowania, po sprawdzeniu, co jest uruchomione
+Learning for up to 7 days
+= Poznawania, do 7 dni
+Names of unknown programs
+= Nazwy nieznanych programów
+Sent to us within minutes
+= Wysyłane do nas w ciągu kilku minut
+Not sent
+= Niewysyłane
+Looked up by name
+= Sprawdzane po nazwie
+Not looked up
+= Niesprawdzane
+Recommended once you're happy with the settings, if your child's account is an administrator.
+= Zalecane, gdy ustawienia już ci odpowiadają, jeśli konto dziecka ma uprawnienia administratora.
+Removing FocusCollie
+= Usuwanie FocusCollie
+Updating FocusCollie
+= Aktualizowanie FocusCollie
+Installing FocusCollie
+= Instalowanie FocusCollie
+This takes a minute.
+= To potrwa minutę.
+Please don't turn off the PC.
+= Nie wyłączaj komputera.
+Your phone is connected
+= Twój telefon jest połączony
+You can answer requests and give extra time from it, wherever you are.
+= Możesz na nim odpowiadać na prośby i dawać dodatkowy czas z dowolnego miejsca.
+Turn on alerts in the app, so you hear when your child asks for more time.
+= Włącz powiadomienia w aplikacji, aby wiedzieć, kiedy dziecko prosi o więcej czasu.
+Connect your phone
+= Połącz swój telefon
+This page was left open for a while, so Setup no longer has your PIN.
+= Ta strona była otwarta dłuższą chwilę, więc instalator nie ma już twojego PIN-u.
+That stops anyone else connecting a phone here.
+= Dzięki temu nikt inny nie połączy tu telefonu.
+You can still connect yours in the Parent panel.
+= Swój nadal możesz połączyć w panelu rodzica.
+Answer requests and give extra time, wherever you are.
+= Odpowiadaj na prośby i dawaj dodatkowy czas z dowolnego miejsca.
+Press Show the code, then point the phone’s camera at it.
+= Naciśnij „Pokaż kod”, a potem skieruj na niego aparat telefonu.
+Tap the focusguard.uk link.
+= Dotknij linku focusguard.uk.
+Follow the steps on the phone.
+= Wykonaj kroki na telefonie.
+It tells you when FocusCollie is ready to start blocking.
+= Powie ci, kiedy FocusCollie będzie gotowy do blokowania.
+It works on iPhone and Android, and there is no account to make.
+= Działa na iPhonie i Androidzie, bez zakładania konta.
+You can also do this later, in the Parent panel.
+= Możesz to też zrobić później, w panelu rodzica.
+Not now
+= Nie teraz
+FocusCollie is installed
+= FocusCollie jest zainstalowany
+FocusCollie is working
+= FocusCollie działa
+See it work
+= Zobacz, jak działa
+Want to see what {0} will see?
+= Chcesz zobaczyć, co zobaczy {0}?
+Nothing is closed.
+= Nic nie zostanie zamknięte.
+It’s only an example.
+= To tylko przykład.
+Finish
+= Zakończ
+Something went wrong
+= Coś poszło nie tak
+Copy details
+= Kopiuj szczegóły
+Copied
+= Skopiowano
+FocusCollie is almost removed
+= FocusCollie jest prawie usunięty
+FocusCollie is removed
+= FocusCollie jest usunięty
+All done
+= Wszystko gotowe
+Look for the FocusCollie shield by the clock.
+= Poszukaj tarczy FocusCollie obok zegara.
+Click it and choose Parent sign-in to sort apps and set times.
+= Kliknij ją i wybierz „Logowanie rodzica”, aby posortować aplikacje i ustalić godziny.
+your child
+= twoje dziecko
+New code
+= Nowy kod
+The code works once, until {0}.
+= Kod działa raz, do {0}.
+Whoever scans it can control FocusCollie on this PC.
+= Kto go zeskanuje, może sterować FocusCollie na tym komputerze.
+There is no code at the moment.
+= W tej chwili nie ma kodu.
+You can connect a phone later, in the Parent panel.
+= Telefon możesz połączyć później, w panelu rodzica.
+Windows account
+= Konto Windows
+Administrator
+= Administrator
+Standard user
+= Użytkownik standardowy
+Signed in now · {0}
+= Konto w użyciu · {0}
+Signed in now
+= Konto w użyciu
+Everyone who signs in
+= Każdy, kto się loguje
+6 digits or more are harder to guess.
+= 6 lub więcej cyfr trudniej zgadnąć.
+At least 4 digits.
+= Co najmniej 4 cyfry.
+✓ PINs match.
+= ✓ PIN-y są zgodne.
+✓ PINs match
+= ✓ PIN-y są zgodne
+Those don't match
+= Nie są zgodne
+The PIN must be 4 to 12 digits.
+= PIN musi mieć od 4 do 12 cyfr.
+The two PINs don't match.
+= Te dwa PIN-y nie są zgodne.
+Type them again.
+= Wpisz je ponownie.
+That email address doesn't look right.
+= Ten adres e-mail wygląda na nieprawidłowy.
+Check it, or leave it empty.
+= Sprawdź go albo zostaw puste pole.
+Checking the PIN.
+= Sprawdzam PIN.
+This takes about 15 seconds.
+= To potrwa około 15 sekund.
+That isn't the PIN for the settings kept from before.
+= To nie jest PIN do zachowanych wcześniej ustawień.
+Make your child’s account an administrator
+= Nadaj kontu dziecka uprawnienia administratora
+Pause FocusCollie
+= Wstrzymaj FocusCollie
+Stop and remove the two protection services
+= Zatrzymaj i usuń dwie usługi ochrony
+Delete the program files
+= Usuń pliki programu
+Delete settings and apps list
+= Usuń ustawienia i listę aplikacji
+Stop FocusCollie
+= Zatrzymaj FocusCollie
+Copy the new version
+= Skopiuj nową wersję
+Start the two protection services
+= Uruchom dwie usługi ochrony
+Copy files
+= Skopiuj pliki
+Save your settings
+= Zapisz ustawienia
+Add the tray icon
+= Dodaj ikonę obok zegara
+Windows wouldn’t delete a copy of its settings, so if you install FocusCollie again, it asks for the PIN you have now.
+= Windows nie usunął kopii ustawień, więc przy ponownej instalacji FocusCollie poprosi o obecny PIN.
+FocusCollie has stopped and won’t start again, but Windows wouldn’t delete {0}.
+= FocusCollie się zatrzymał i już się nie uruchomi, ale Windows nie usunął {0}.
+Restart the PC, then delete that folder yourself.
+= Uruchom komputer ponownie, a potem usuń ten folder ręcznie.
+Restart the PC, then delete those folders yourself.
+= Uruchom komputer ponownie, a potem usuń te foldery ręcznie.
+Your settings were kept for next time.
+= Ustawienia zostały zachowane na następny raz.
+FocusCollie and its settings have been removed.
+= FocusCollie i jego ustawienia zostały usunięte.
+{0} Your own Windows account and your child’s ordinary one stay as they are.
+= {0} Twoje konto Windows i zwykłe konto dziecka pozostają bez zmian.
+FocusCollie has been updated to version {0}.
+= FocusCollie został zaktualizowany do wersji {0}.
+Your settings are unchanged.
+= Ustawienia pozostały bez zmian.
+FocusCollie is installed, with your settings from before.
+= FocusCollie jest zainstalowany z wcześniejszymi ustawieniami.
+FocusCollie is installed.
+= FocusCollie jest zainstalowany.
+It’s checking what is running, and then blocking starts.
+= Sprawdza, co jest uruchomione, a potem zacznie blokować.
+FocusCollie is installed and will spend up to 7 days learning about this PC.
+= FocusCollie jest zainstalowany i będzie poznawał ten komputer do 7 dni.
+Until then it only closes what you’ve blocked, games, video and social apps outside their set times, and browsers it can’t check.
+= Do tego czasu zamyka tylko to, co zablokujesz, gry, aplikacje wideo i społecznościowe poza ich godzinami oraz przeglądarki, których nie może sprawdzić.
+Error: {0}
+= Błąd: {0}
+
+# SetupUi.cs
+Setup
+= Instalator
+Version {0}
+= Wersja {0}
+Code to scan with the phone
+= Kod do zeskanowania telefonem
+One moment…
+= Chwileczkę…
+
+# Made from parts
+FocusCollie needs the parent PIN to remove it.
+= Aby usunąć FocusCollie, potrzebny jest PIN rodzica.
+FocusCollie needs the parent PIN to update it.
+= Aby zaktualizować FocusCollie, potrzebny jest PIN rodzica.
+Want to see what your child will see?
+= Chcesz zobaczyć, co zobaczy dziecko?
+Your own Windows account and your child’s ordinary one stay as they are.
+= Twoje konto Windows i zwykłe konto dziecka pozostają bez zmian.
+FocusCollie has stopped and won’t start again, but Windows wouldn’t delete {0} or {1}.
+= FocusCollie się zatrzymał i już się nie uruchomi, ale Windows nie usunął {0} ani {1}.

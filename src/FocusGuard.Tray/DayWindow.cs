@@ -355,7 +355,7 @@ internal sealed class DayWindow : ChromeForm
     }
 
     /// <summary>Rows drawn as one control, so they don't flicker. It is as tall as its rows.</summary>
-    private abstract class Rows : Control
+    private abstract class Rows : DrawnControl
     {
         protected Rows()
         {

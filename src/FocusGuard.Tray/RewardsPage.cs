@@ -22,6 +22,7 @@ internal sealed class RewardsPage : UserControl
     private List<AppGroup> _groups = new();
     private string _shown = "?";
     private bool _dirty, _showing;
+    public bool HasUnsaved => _dirty;
 
     /// <summary>The rewards were changed, and this is how things stand now.</summary>
     public event EventHandler<StatusInfo>? Saved;

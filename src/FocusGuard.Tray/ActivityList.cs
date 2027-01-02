@@ -146,7 +146,7 @@ internal sealed class ActivityList : UserControl
     /// <summary>"Undo", or for a website that FocusGuard put in a group, what the parent says about it.</summary>
     private static string UndoText(ActivityEntry entry) => entry.NotThis ?? "Undo";
 
-    private static int UndoWidthOf(ActivityEntry entry) => entry.NotThis is { } text ? TextRenderer.MeasureText(text, Theme.Body).Width + Px(20) : UndoWidth;
+    private static int UndoWidthOf(ActivityEntry entry) => Math.Max(UndoWidth, TextRenderer.MeasureText(UndoText(entry), Theme.Body).Width + Px(entry.NotThis is null ? 12 : 20));
 
     private Rectangle UndoArea(ActivityEntry entry, int top) => new(ContentWidth - Px(76) - ArrowWidth - UndoWidthOf(entry), top + (RowHeight - Px(28)) / 2, UndoWidthOf(entry), Px(28));
 
@@ -265,7 +265,8 @@ internal sealed class ActivityList : UserControl
                 var timeW = Px(60);
                 var textX = Px(60);
                 var textW = TextWidth(entry);
-                var what = look.Verb.Length == 0 ? entry.ItemName : $"{look.Verb}: {entry.ItemName}";
+                var theirs = entry.Kind is ActivityType.Visited or ActivityType.Searched; // What a page is called or was looked for.
+                var what = theirs ? Words.Theirs(entry.ItemName) : look.Verb.Length == 0 ? entry.ItemName : $"{look.Verb}: {entry.ItemName}";
                 TextRenderer.DrawText(g, times > 1 ? $"{what} ({times} times)" : what, Theme.BodyBold, new Rectangle(textX, y + Px(6), textW, Px(22)), Theme.Text,
                     TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
                 if (!string.IsNullOrEmpty(entry.Detail))

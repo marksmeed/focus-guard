@@ -19,7 +19,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible{
 .nav a[aria-current=page]{color:var(--accent);box-shadow:inset 0 -3px 0 var(--accent)}
 .nav-toggle{display:none;margin-left:auto;background:none;border:0;padding:10px;cursor:pointer}
 .nav-toggle svg{width:26px;height:26px}
-@media (max-width:860px){
+@media (max-width:1180px){
  .nav-toggle{display:block}
  .nav{display:none;position:absolute;top:68px;left:0;right:0;background:#fff;flex-direction:column;align-items:stretch;gap:0;border-bottom:1px solid var(--line);padding:8px 20px 16px}
  .nav.open{display:flex}
@@ -256,14 +256,14 @@ h2{font-weight:800}
 .after{list-style:none;padding:0;margin:0}
 .after li{display:flex;gap:18px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}
 .after .icon{width:52px;height:52px;border-radius:12px;background:#DDF3EF;display:grid;place-items:center;flex:none;margin:0}.after .icon svg{width:28px;height:28px;stroke:var(--accent)}
-.after p{margin:0}.after strong{display:block}.after span{color:var(--muted)}
+.after p{margin:0}.after p>strong{display:block}.after span{color:var(--muted)}
 /* privacy v3 */
 .tint-head{background:linear-gradient(160deg,#E9F7F4,#F6FBFA)}
 .flow{background:#fff;border:1px solid var(--line);border-radius:16px;padding:20px 20px 16px;margin:28px auto 0;max-width:820px}
 .flow img{margin:0 auto}
 .flow-note{display:flex;align-items:center;justify-content:center;gap:10px;background:#E6F6F3;border-radius:10px;padding:10px;margin:14px 0 0;font-weight:700;color:var(--text);font-size:1.05rem}
 .flow-note svg{width:20px;height:20px;stroke:var(--accent)}
-.card.row p{font-size:1rem}.card.row strong{display:block;font-size:1.15rem;margin-bottom:2px}.card.row span{color:var(--muted)}
+.card.row p{font-size:1rem}.card.row p>strong{display:block;font-size:1.15rem;margin-bottom:2px}.card.row span{color:var(--muted)}
 .details{margin:0}
 .details>div{display:grid;grid-template-columns:44px 220px 1fr;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}
 .details .icon{width:auto;height:auto;background:none;margin:0}.details .icon svg{width:26px;height:26px;stroke:var(--accent)}
@@ -353,3 +353,32 @@ form select{width:100%;font:inherit;padding:12px;border:1px solid #B8C4C3;border
 .flow-arrow{flex:none;align-self:center;margin-top:-30px;width:90px;border-top:3px dotted #A7E3DB;position:relative;height:0}
 .flow-arrow svg{position:absolute;left:50%;top:-12px;transform:translateX(-50%);width:22px;height:22px;padding:2px;background:#fff;color:var(--accent)}
 @media (max-width:640px){.flow-row{flex-direction:column;align-items:center}.flow-arrow{width:0;height:36px;border-top:0;border-left:3px dotted #A7E3DB;margin:0}.flow-arrow svg{left:-12px;top:7px;transform:none}}
+
+/* Home: what it does, and the comparison */
+.does{margin-top:28px}
+.does h3{font-size:1.3rem;font-weight:800;margin:0 0 6px}.does p{margin:0;color:var(--muted)}
+#family-safety .intro{max-width:760px;font-size:1.1rem}
+.versus th[scope=row]{width:26%}
+.versus th:nth-child(2),.versus td:nth-child(2){background:#F0FAF8}
+#family-safety .small{color:var(--muted);margin-top:12px}
+@media (max-width:860px){.versus thead{display:none}.versus tr{display:block;border-bottom:1px solid #E2E8F0;padding:12px 0}.versus tr:last-child{border-bottom:0}.groups-table.versus th[scope=row],.groups-table.versus td{display:block;width:auto;border:0;padding:4px 18px;background:none}.groups-table.versus td:nth-child(2)::before{content:"FocusCollie: ";font-weight:700}.groups-table.versus td:nth-child(3)::before{content:"Family Safety: ";font-weight:700}}
+
+/* language menu (every page that exists in more than one language) */
+.languages{position:relative}
+.languages summary{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 10px;border-radius:10px;font-weight:600;cursor:pointer;list-style:none}
+.languages summary::-webkit-details-marker{display:none}
+.languages summary:hover,.languages[open] summary{background:var(--accent-light)}
+.languages summary svg{width:20px;height:20px;stroke:var(--accent)}
+.languages>div{position:absolute;right:0;top:calc(100% + 6px);min-width:170px;padding:6px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 30px rgba(15,118,110,.16)}
+.languages>div a{display:block;padding:10px 14px;border-radius:8px;color:var(--text);text-decoration:none}
+.languages>div a:hover{background:var(--bg)}
+.languages>div a[aria-current]{background:var(--accent-light);font-weight:600}
+.nav a,.nav .btn{white-space:nowrap}
+html:not([lang=en-GB]) .nav{gap:16px}html:not([lang=en-GB]) .nav a{font-size:1rem}
+html:not([lang=en-GB]) .hero h1{white-space:normal;font-size:clamp(1.95rem,3.9vw,3.1rem)}
+@media (max-width:1180px){html:not([lang=en-GB]) .nav{gap:0}.languages{order:1;margin-left:auto}.nav-toggle{order:2;margin-left:0}}
+@media (max-width:420px){.site-header .wrap{gap:8px}.brand{font-size:1.2rem}}
+@media (max-width:340px){.brand{font-size:1.05rem;gap:6px}.site-header .wrap{gap:2px}}
+.card p,.card h2,.card h3{overflow-wrap:anywhere}.cards>*{min-width:0}
+@media (max-width:520px){.btn-big{white-space:normal;text-align:center}html:not([lang=en-GB]) .btn-big{font-size:1.1rem;padding-left:18px;padding-right:18px}}
+@media (max-width:340px){.dl-hero h1{font-size:1.75rem}html:not([lang=en-GB]) .btn-big{font-size:1rem}}

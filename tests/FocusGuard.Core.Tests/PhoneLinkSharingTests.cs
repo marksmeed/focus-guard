@@ -35,16 +35,18 @@ public sealed partial class PhoneLinkTests
     private static JsonElement Result(FakePhone phone, string id) => phone.Read("now").GetProperty("results").EnumerateArray().Last(r => r.GetProperty("id").GetString() == id);
 
     [Fact]
-    public async Task Rules_only_leave_the_PC_once_a_phone_puts_PCs_together()
+    public async Task A_phone_gets_the_rules_and_then_who_shares_them()
     {
         var phone = new FakePhone((await _link.CreateOfferAsync(default)).Link, _relay);
         phone.Pair("Mum's iPhone");
         await _link.StepAsync(default);
-        Assert.False(phone.Read("rules").TryGetProperty("parts", out _));
+        Assert.Equal(SharedRules.Parts.Count, phone.Read("rules").GetProperty("parts").EnumerateObject().Count());
+        Assert.False(phone.Read("rules").TryGetProperty("set", out _));
+        Assert.Equal(SharedRules.Format, phone.Read("now").GetProperty("settings").GetInt32());
         Assert.Equal(JsonValueKind.Object, phone.Read("now").GetProperty("sharing").ValueKind); // This PC can do it.
         phone.Send(Share);
         await _link.StepAsync(default);
-        Assert.Equal(SharedRules.Parts.Count, phone.Read("rules").GetProperty("parts").EnumerateObject().Count());
+        Assert.Equal(Set, phone.Read("rules").GetProperty("set").GetString());
         Assert.Equal("Bedroom", phone.Read("now").GetProperty("sharing").GetProperty("pcs")[0].GetProperty("name").GetString());
         Assert.Equal("1|Mum's iPhone", Assert.Single(_host.Shared));
     }
@@ -82,8 +84,84 @@ public sealed partial class PhoneLinkTests
         await _link.StepAsync(default);
         Assert.Null(_link.Sharing);
         Assert.False(Result(phone, "u").GetProperty("ok").GetBoolean());
-        Assert.False(phone.Read("rules").TryGetProperty("parts", out _));
+        Assert.False(phone.Read("rules").TryGetProperty("set", out _));
         Assert.NotEqual(5, _host.Config.ClosingNotice);
+    }
+
+    private async Task<FakePhone> OwnRulesPhone()
+    {
+        _host.Config = SiteRules.Ensure(AppGroups.Ensure(_host.Config));
+        var phone = new FakePhone((await _link.CreateOfferAsync(default)).Link, _relay);
+        phone.Pair("Mum's iPhone");
+        await _link.StepAsync(default);
+        return phone;
+    }
+
+    private static object OwnNotice(FakePhone phone, int minutes, long? until = null) => new
+    {
+        @do = "useRules", id = "o", until, newRules = SharedRulesTests.Pack(JsonSerializer.Serialize(new { format = 1, parts = new { notice = minutes } })),
+        saw = new { notice = phone.Read("rules").GetProperty("prints").GetProperty("notice").GetString() },
+    };
+
+    [Fact]
+    public async Task A_phone_changes_the_rules_of_a_PC_with_rules_of_its_own()
+    {
+        var phone = await OwnRulesPhone();
+        phone.Send(OwnNotice(phone, 5));
+        await _link.StepAsync(default);
+        Assert.True(Result(phone, "o").GetProperty("ok").GetBoolean());
+        Assert.Equal(5, _host.Config.ClosingNotice);
+        Assert.Null(_link.Sharing);
+
+        // Changed at the PC after the parent looked.
+        var late = OwnNotice(phone, 15);
+        _host.Config = _host.Config with { ClosingNotice = 20 };
+        phone.Send(late);
+        await _link.StepAsync(default);
+        Assert.False(Result(phone, "o").GetProperty("ok").GetBoolean());
+        Assert.Equal(20, _host.Config.ClosingNotice);
+    }
+
+    [Fact]
+    public async Task Rules_for_this_PC_alone_are_refused_once_it_shares_them()
+    {
+        var phone = await OwnRulesPhone();
+        var own = OwnNotice(phone, 5);
+        phone.Send(Share);
+        phone.Send(own);
+        await _link.StepAsync(default);
+        Assert.False(Result(phone, "o").GetProperty("ok").GetBoolean());
+        Assert.NotEqual(5, _host.Config.ClosingNotice);
+    }
+
+    [Fact]
+    public async Task Rules_for_this_PC_alone_do_not_wait_for_days()
+    {
+        var phone = await OwnRulesPhone();
+        phone.Send(OwnNotice(phone, 5, until: DateTimeOffset.UtcNow.AddDays(3).ToUnixTimeMilliseconds()));
+        _relay.TimeOffset = TimeSpan.FromDays(1);
+        await _link.StepAsync(default);
+        Assert.NotEqual(5, _host.Config.ClosingNotice);
+    }
+
+    [Fact]
+    public async Task Website_limits_and_homework_choices_reach_the_PC()
+    {
+        var phone = await OwnRulesPhone();
+        phone.Send(new { @do = IpcCommands.SetSiteLimit, id = "1", site = "youtube.com", minutes = 30, weekendMinutes = 60 });
+        phone.Send(new { @do = IpcCommands.RemoveSiteLimit, id = "2", site = "youtube.com" });
+        phone.Send(new { @do = IpcCommands.SetHomeworkItem, id = "3", app = PhoneSnapshots.AppId(FakeHost.AppPath), on = true });
+        phone.Send(new { @do = IpcCommands.SetHomeworkItem, id = "4", app = "gone", on = true });
+        phone.Send(new { @do = IpcCommands.SetHomeworkItem, id = "5", site = "bbc.co.uk", on = false });
+        phone.Send(new { @do = IpcCommands.SetAutoSort, id = "6", on = false });
+        await _link.StepAsync(default);
+        Assert.False(Result(phone, "4").GetProperty("ok").GetBoolean());
+        Assert.Collection(_host.Ran,
+            r => Assert.Equal(new SiteLimit { Site = "youtube.com", DailyLimitMinutes = 30, WeekendLimitMinutes = 60 }, r.SiteLimit),
+            r => Assert.Equal((IpcCommands.RemoveSiteLimit, "youtube.com"), (r.Command, r.SiteLimit!.Site)),
+            r => Assert.Equal((FakeHost.AppPath, null, true), (r.ExePath, r.Site, r.Enabled)),
+            r => Assert.Equal((null, "bbc.co.uk", false), (r.ExePath, r.Site, r.Enabled)),
+            r => Assert.Equal((IpcCommands.SetAutoSort, false), (r.Command, r.Enabled)));
     }
 
     [Theory]

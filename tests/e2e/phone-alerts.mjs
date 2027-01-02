@@ -113,7 +113,7 @@ await open(address.slice(2));
 await page.waitForSelector('[data-key=tapped]');
 let all = await text();
 check('The alert is there to read', all.includes(HEALTH.title) && all.includes(HEALTH.body) && /Notification from today at \d\d:\d\d/.test(all), all);
-check('On the Activity screen', all.includes('Activity') && all.includes('Roblox closed'), all);
+check('On the page with everything that happened', all.includes('Everything that happened') && all.includes('Roblox closed'), all);
 check('The number on the icon goes, as nothing was asked for', await page.evaluate(() => window.badgeCleared === true));
 await picture('alert-tapped');
 await page.click('[data-key=back]');

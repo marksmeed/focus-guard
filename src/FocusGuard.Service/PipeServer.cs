@@ -211,6 +211,7 @@ public sealed partial class PipeServer : BackgroundService
             case IpcCommands.CheckLists:
             case IpcCommands.SetBetaUpdates:
             case IpcCommands.SetClosingNotice:
+            case IpcCommands.SetLanguage:
             case IpcCommands.SelfCheck:
             case IpcCommands.CheckSelfNow:
             case IpcCommands.StartLearning:
@@ -317,6 +318,16 @@ public sealed partial class PipeServer : BackgroundService
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
+    private IpcResponse SetLanguage(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.Language is { } asked && !Words.Known(asked)) return IpcResponse.Fail("Choose a language from the list.");
+        var changed = _runtime.Config.Language != request.Language;
+        _runtime.UpdateConfig(c => c with { Language = request.Language });
+        var name = Words.Languages.FirstOrDefault(l => l.Key == request.Language).Value;
+        if (changed) NoteSetting("Language", name is null ? "Set to the language of Windows" : $"Set to {name}", name is null ? "FocusCollie now uses the language of Windows" : $"FocusCollie's language was set to {name}", now, null);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
     private async Task<IpcResponse> PairPhoneAsync(IpcRequest request, CancellationToken ct)
     {
         if (CheckPin(request.Pin, TrustedClock.Now, allowWhenUnset: false) is { } pinError) return IpcResponse.Fail(pinError);
@@ -387,7 +398,7 @@ public sealed partial class PipeServer : BackgroundService
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
-    /// <summary>Uses rules a parent was shown on a phone, from another of their PCs. Throws an <see cref="ArgumentException"/> when they can't be used, and then nothing is changed.</summary>
+    /// <summary>Uses rules a parent chose on a phone, or was shown there from another of their PCs. Throws an <see cref="ArgumentException"/> when they can't be used, and then nothing is changed.</summary>
     public void UseRules(IReadOnlyDictionary<string, System.Text.Json.JsonElement> parts, IReadOnlyDictionary<string, string> saw, bool confirmed, PhoneSummary phone)
     {
         LimiterConfig? before = null, after = null;
@@ -396,7 +407,7 @@ public sealed partial class PipeServer : BackgroundService
             (before, after) = (c, SharedRules.Use(c, parts, saw));
             // The same question as when they are set here, which the phone asks first when it can.
             if (!confirmed && after.PcHours is { On: true } && LockedByHours() is not null)
-                throw new ArgumentException($"These account hours would lock every account on {Environment.MachineName}, so nothing was changed. Look at what's different again.");
+                throw new ArgumentException($"These account hours would lock every account on {Environment.MachineName}, so nothing was changed. Look at them again first.");
             return after;
         });
         _runtime.UpdateState(s => SharedRules.Carry(s, before!, after!));
@@ -404,9 +415,10 @@ public sealed partial class PipeServer : BackgroundService
         if (parts.ContainsKey(SharedRules.Homework)) _runtime.UpdateState(s => s with { HomeworkEndedUntil = null });
         RefitRewards();
         var names = SharedRules.Names(parts.Keys);
-        _log.LogInformation("Rules from another PC are used here: {Parts}", names);
-        _runtime.RecordActivity(new ActivityEntry(TrustedClock.Now, ActivityType.Setting, "Shared rules", $"{names} changed from {phone.Name}"));
-        Phones?.Tell($"Shared rules changed on {Environment.MachineName}", $"{names}. From {phone.Name}.", phone.Id);
+        _log.LogInformation("Rules from a phone are used here: {Parts}", names);
+        var shared = Phones?.Sharing is not null;
+        _runtime.RecordActivity(new ActivityEntry(TrustedClock.Now, ActivityType.Setting, shared ? "Shared rules" : names, shared ? $"{names} changed from {phone.Name}" : $"Changed from {phone.Name}"));
+        Phones?.Tell($"{(shared ? "Shared rules" : "Rules")} changed on {Environment.MachineName}", $"{names}. From {phone.Name}.", phone.Id);
     }
 
     /// <param name="phone">Null when it was ended at this PC.</param>
@@ -423,7 +435,7 @@ public sealed partial class PipeServer : BackgroundService
         IpcCommands.SetEnabled => SetEnabled(request, now, phone),
         IpcCommands.SetAppGroup => SetAppGroup(request, now, phone),
         IpcCommands.SetDefaultGroup => SetDefaultGroup(request, now, phone),
-        IpcCommands.SetAutoSort => SetAutoSort(request, now),
+        IpcCommands.SetAutoSort => SetAutoSort(request, now, phone),
         IpcCommands.SetStartup => SetStartup(request, now, phone),
         IpcCommands.SetAppRules => SetAppRules(request, now, phone),
         IpcCommands.AppRulesNote => new IpcResponse { Ok = true, AppRulesNote = _runtime.Config.StopsAppsOpening ? _runtime.AppRulesNote : "" },
@@ -438,6 +450,7 @@ public sealed partial class PipeServer : BackgroundService
         IpcCommands.CheckSelfNow => CheckSelfNow(),
         IpcCommands.SetBetaUpdates => SetBetaUpdates(request, now),
         IpcCommands.SetClosingNotice => SetClosingNotice(request, now),
+        IpcCommands.SetLanguage => SetLanguage(request, now),
         IpcCommands.StartLearning => StartLearning(now, phone),
         IpcCommands.EndLearning => EndLearning(now, phone),
         IpcCommands.KeepLearning => KeepLearning(now, phone),
@@ -1167,12 +1180,14 @@ public sealed partial class PipeServer : BackgroundService
         return IpcResponse.Success(_runtime.BuildStatus(now)) with { LeftOpen = leftOpen };
     }
 
-    private IpcResponse SetAutoSort(IpcRequest request, DateTimeOffset now)
+    private IpcResponse SetAutoSort(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
     {
         var on = request.Enabled ?? true;
+        var changed = _runtime.Config.AutoSortApps != on;
         _runtime.UpdateConfig(c => c with { AutoSortApps = on });
         _log.LogInformation("Sorting new apps automatically is {State}", on ? "on" : "off");
         if (on) _runtime.AutoSortKnownApps();
+        if (changed && phone is not null) NoteSetting("Sorting new apps", on ? "Turned on" : "Turned off", $"Sorting new apps automatically was turned {(on ? "on" : "off")}", now, phone);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
@@ -1667,6 +1682,7 @@ public sealed partial class PipeServer : BackgroundService
         try { _runtime.SetHomeworkItem(request, allow); }
         catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
         _log.LogInformation("{Item} {State} in homework mode", request.GroupId ?? request.RuleId ?? request.Site ?? request.ExePath, allow ? "allowed" : "not allowed");
+        NoteFromPhone(request.ExePath is { } path ? (_runtime.FindSeen(path)?.DisplayName is { Length: > 0 } name ? name : Path.GetFileNameWithoutExtension(path)) : request.Site is { } site ? SiteListGroups.FromId(site)?.Name ?? SiteNames.Display(site) : "Homework mode", allow ? "Allowed in homework mode" : "Taken out of homework mode", now, phone);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 

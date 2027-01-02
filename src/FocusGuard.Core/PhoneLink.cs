@@ -21,7 +21,7 @@ public interface IPhoneHost
     Weeks? Weeks(DateTimeOffset now) => null;
     /// <summary>Runs a parent command that came from a paired phone, so it needs no PIN.</summary>
     IpcResponse Execute(IpcRequest request, PhoneSummary phone);
-    /// <summary>Puts rules from another PC, which the parent has just been shown, in place of this one's. Throws an <see cref="ArgumentException"/> with what to tell them if it can't.</summary>
+    /// <summary>Puts rules from a phone, which the parent has just chosen there or seen on another PC, in place of this one's. Throws an <see cref="ArgumentException"/> with what to tell them if it can't.</summary>
     /// <param name="confirmed">The parent has been asked about what <see cref="LockedByHours"/> says.</param>
     void UseRules(IReadOnlyDictionary<string, JsonElement> parts, IReadOnlyDictionary<string, string> saw, bool confirmed, PhoneSummary phone) => throw new NotSupportedException();
     /// <summary>Every account on this PC, if turning account hours on would lock all of them, the parent's too. Otherwise null.</summary>
@@ -111,8 +111,6 @@ public sealed class PhoneLink
         public bool ReportShown = true;
         /// <summary>The picture of a website this phone asked for last, by the id of the command that asked.</summary>
         public PhonePreview? Preview;
-        /// <summary>Rules may be at the relay, also from before a restart.</summary>
-        public bool RulesShown = true;
         public bool PreviewShown = true;
     }
 
@@ -413,7 +411,7 @@ public sealed class PhoneLink
 
     private PhoneResult TakeRules(PairedPhone phone, PhoneCommand c)
     {
-        if (Sharing is null || Sharing.Set != c.Set) return new PhoneResult(c.Id, false, "This PC no longer has the same rules as the others.");
+        if (Sharing?.Set != c.Set) return new PhoneResult(c.Id, false, c.Set is null ? "This PC now has the same rules as others. Look at them again first." : "This PC no longer has the same rules as the others.");
         if (c.NewRules is null || c.Saw is null) return new PhoneResult(c.Id, false, "The rules didn't arrive in one piece. Try again.");
         try
         {
@@ -424,7 +422,7 @@ public sealed class PhoneLink
         }
         catch (ArgumentException ex)
         {
-            _host.Log("Rules from another PC couldn't be used", ex);
+            _host.Log("Rules from a phone couldn't be used", ex);
             return new PhoneResult(c.Id, false, ex.Message);
         }
     }
@@ -509,7 +507,7 @@ public sealed class PhoneLink
             if (command.N <= phone.LastNumber) return; // Already run: a repeat.
             // Only rules from another PC can wait for this one to be turned on: free time for one evening mustn't start on another.
             // Until when is inside the seal, so only the phone can say.
-            var waited = command.Until is { } until && command.Do == UseRules && relayTime >= command.N && relayTime < until && until - command.N <= LongestWait.TotalMilliseconds;
+            var waited = command.Until is { } until && command.Do == UseRules && command.Set is not null && relayTime >= command.N && relayTime < until && until - command.N <= LongestWait.TotalMilliseconds;
             if (Math.Abs(relayTime - command.N) > MaxAge.TotalMilliseconds && !waited)
             {
                 // The number isn't saved, so a phone whose clock was wrong works again once it is put right.
@@ -555,6 +553,11 @@ public sealed class PhoneLink
                 Update(phone.Id, p => p with { NoAwayAlerts = !away });
                 return new PhoneResult(c.Id, true);
 
+            case "setPhoneLanguage":
+                if (c.Language is not null && !Words.Known(c.Language)) return new PhoneResult(c.Id, true); // One that only a newer app has: English then.
+                Update(phone.Id, p => p with { Language = c.Language is "en" ? null : c.Language });
+                return new PhoneResult(c.Id, true);
+
             case "invite":
                 try { return new PhoneResult(c.Id, true, Link: (await CreateOfferAsync(ct)).Link); }
                 catch (InvalidOperationException ex) { return new PhoneResult(c.Id, false, ex.Message); }
@@ -595,6 +598,16 @@ public sealed class PhoneLink
                 if (app is null) return new PhoneResult(c.Id, false, "That app isn't on the PC's list any more.");
                 return Run(phone, c, new IpcRequest { Command = c.Do, ExePath = app.Path, Group = c.Group, GroupId = c.GroupId });
 
+            case IpcCommands.SetHomeworkItem:
+                string? program = null;
+                if (c.App is not null && (program = _host.Status(_host.Now).SeenApps.FirstOrDefault(a => PhoneSnapshots.AppId(a.Path) == c.App)?.Path) is null)
+                    return new PhoneResult(c.Id, false, "That app isn't on the PC's list any more.");
+                return Run(phone, c, new IpcRequest { Command = c.Do, ExePath = program, Site = program is null ? c.Site : null, Enabled = c.On });
+
+            case IpcCommands.SetSiteLimit:
+            case IpcCommands.RemoveSiteLimit:
+                return Run(phone, c, new IpcRequest { Command = c.Do, SiteLimit = new SiteLimit { Site = c.Site ?? "", DailyLimitMinutes = c.Minutes, WeekendLimitMinutes = c.WeekendMinutes } });
+
             case IpcCommands.SetWord:
                 return Run(phone, c, new IpcRequest { Command = c.Do }); // Only ever to remove it.
 
@@ -608,6 +621,7 @@ public sealed class PhoneLink
             case IpcCommands.SetEnabled:
             case IpcCommands.EndLearning:
             case IpcCommands.SetDefaultGroup:
+            case IpcCommands.SetAutoSort:
             case IpcCommands.SetPin:
             case IpcCommands.SetWebsites:
             case IpcCommands.SetOtherBrowsers:
@@ -700,7 +714,7 @@ public sealed class PhoneLink
             view = ViewOf(phone.Id);
             results = view.Results.ToList();
         }
-        object NowOf(StatusInfo s, bool quietly = false) => PhoneSnapshots.Now(s, _host.Config, _host.PcName, Phones, phone.Id, results, weeks, quietly, _host.SelfCheck, now, Sharing);
+        object NowOf(StatusInfo s, bool quietly = false) => PhoneSnapshots.Now(s, _host.Config, _host.PcName, Phones, phone.Id, results, weeks, quietly, _host.SelfCheck, now, Sharing, phone.Language);
 
         // Time used today changes every minute, so on its own it is only sent to a phone with the app open.
         var quiet = JsonSerializer.Serialize(NowOf(status with { UsedToday = new() }, true), PhoneSnapshots.Json);
@@ -721,7 +735,7 @@ public sealed class PhoneLink
             if (report is not null) view.ReportShown = true;
             try
             {
-                await SendAsync("report", new { id = report?.Id, text = report?.Text, error = report?.Error });
+                await SendAsync("report", new { id = report?.Id, text = report?.Text, error = Said(report?.Error) });
                 view.ReportShown = report is not null; // Only once it has gone, so a send that fails is tried again.
             }
             catch (RelayException ex) when (ex.Code == "bad slot")
@@ -742,7 +756,7 @@ public sealed class PhoneLink
             if (preview is not null) view.PreviewShown = true;
             try
             {
-                await SendAsync("preview", new { id = preview?.Id, site = preview?.What.Site, picture = preview?.What.Picture, problem = preview?.What.Problem, blurred = preview?.What.Blurred, about = preview?.What.About });
+                await SendAsync("preview", new { id = preview?.Id, site = preview?.What.Site, picture = preview?.What.Picture, problem = Said(preview?.What.Problem), blurred = preview?.What.Blurred, about = Said(preview?.What.About) });
                 view.PreviewShown = preview is not null;
             }
             catch (RelayException ex) when (ex.Code == "bad slot")
@@ -752,27 +766,20 @@ public sealed class PhoneLink
                 if (preview is not null) _host.Log("The relay doesn't take pictures yet", ex);
             }
         }
-        // Also when nobody has the app open: this PC may be off by the time the parent compares it with the others.
+        // Shared ones also when nobody has the app open: this PC may be off by the time the parent compares it with the others.
         var sharing = Sharing;
-        if (sharing is not null || view.RulesShown)
+        if (sharing is not null || watching)
         {
-            if (sharing is not null) view.RulesShown = true;
-            try
-            {
-                await SendAsync("rules", sharing is null ? new { } : PhoneSnapshots.Rules(sharing, _host.Config, _host.LockedByHours));
-                view.RulesShown = sharing is not null;
-            }
-            catch (RelayException ex) when (ex.Code == "bad slot")
-            {
-                view.RulesShown = false;
-                if (sharing is not null) _host.Log("The relay doesn't take rules yet", ex);
-            }
+            try { await SendAsync("rules", PhoneSnapshots.Rules(sharing, _host.Config, _host.LockedByHours)); }
+            catch (RelayException ex) when (ex.Code == "bad slot") { _host.Log("The relay doesn't take rules yet", ex); }
             catch (RelayException ex) when (ex.Code == "bad body") { _host.Log("The relay didn't take the rules", ex); } // The rest still goes.
         }
         if (!watching) return;
         await SendAsync("apps", PhoneSnapshots.Apps(status));
-        await SendAsync("activity", PhoneSnapshots.Activity(_host.Activity(now), status, _host.Config));
-        await SendAsync("sites", PhoneSnapshots.Sites(status));
+        await SendAsync("activity", PhoneSnapshots.Activity(_host.Activity(now), status, _host.Config, phone.Language));
+        await SendAsync("sites", PhoneSnapshots.Sites(status, phone.Language));
+
+        string? Said(string? text) => text is null ? null : Words.In(phone.Language, text);
 
         Task SendAsync(string slot, object data) => SendSnapshotAsync(pc, token, phone, view, slot, data, relayTime, ct);
     }
@@ -803,7 +810,7 @@ public sealed class PhoneLink
             if (notices.Count > 0)
             {
                 // Tapping the alert opens Activity, so what it is about goes first: the PC may be off by the time the parent looks.
-                try { await SendSnapshotAsync(pc, token, phone, view, "activity", PhoneSnapshots.Activity(_host.Activity(now), status, _host.Config), relayTime, ct); }
+                try { await SendSnapshotAsync(pc, token, phone, view, "activity", PhoneSnapshots.Activity(_host.Activity(now), status, _host.Config, phone.Language), relayTime, ct); }
                 catch (Exception ex) when (!ct.IsCancellationRequested) { _host.Log($"Couldn't send {phone.Name} the latest activity before an alert", ex); }
             }
             var late = notices.Where(n => now - n.At > LateNews.Late).ToList();
@@ -880,7 +887,13 @@ public sealed class PhoneLink
 
         async Task SendAsync(string title, string body, string about, string? open = null)
         {
-            var alert = new { title, body = Shorten(body), pc, tag = $"{pc}-{about}", open, waiting = Asks.From(status.PendingRequests).Count };
+            var (shown, more) = (Words.In(phone.Language, title), Words.In(phone.Language, body));
+            // The app finds the app an alert is about by the English words.
+            var alert = new
+            {
+                title = shown, body = Shorten(more, more == body ? 200 : 260), pc, tag = $"{pc}-{about}", open, waiting = Asks.From(status.PendingRequests).Count,
+                english = shown == title && more == body ? null : new { title, body = Shorten(body) },
+            };
             await _relay.PushAsync(pc, token, phone.Push.Endpoint, Sealed(alert, phone.Push), ct);
         }
     }
@@ -908,7 +921,7 @@ public sealed class PhoneLink
         lock (_gate) push = _data.Phones.FirstOrDefault(p => p.Id == phone.Id)?.Push;
         if (!status.Enabled) push = null; // Nothing is being blocked, so it doesn't matter.
         var child = _host.Config.EnforcedUsers.FirstOrDefault() is { Length: > 0 } user ? user.Split('\\').Last() : null;
-        var made = push is null ? null : $"{push.Endpoint}|{push.P256dh}|{child}";
+        var made = push is null ? null : $"{push.Endpoint}|{push.P256dh}|{child}|{phone.Language}";
         if (made == view.Alarm) return;
         if (push is null)
         {
@@ -918,8 +931,8 @@ public sealed class PhoneLink
         {
             var alert = new
             {
-                title = $"Not heard from {(child is null ? _host.PcName : $"{child}’s PC")}",
-                body = $"It stopped answering and didn’t say that it was going to sleep or shutting down. It may have lost its power or internet. If {child ?? "your child"} is using it, have a look.",
+                title = Words.In(phone.Language, $"Not heard from {(child is null ? _host.PcName : $"{child}’s PC")}"),
+                body = Words.In(phone.Language, $"It stopped answering and didn’t say that it was going to sleep or shutting down. It may have lost its power or internet. If {child ?? "your child"} is using it, have a look."),
                 pc, tag = $"{pc}-quiet", open = "activity",
             };
             await _relay.AlarmAsync(pc, token, phone.Id, push.Endpoint, Sealed(alert, push), ct);
@@ -938,14 +951,14 @@ public sealed class PhoneLink
         lock (_gate) push = _data.Phones.FirstOrDefault(p => p.Id == phone.Id) is { NoAwayAlerts: false } p ? p.Push : null;
         if (!status.Enabled) push = null;
         var name = _host.Config.EnforcedUsers.FirstOrDefault() is { Length: > 0 } user ? $"{user.Split('\\').Last()}’s PC" : _host.PcName;
-        var made = push is null ? "" : $"{push.Endpoint}|{push.P256dh}|{name}";
+        var made = push is null ? "" : $"{push.Endpoint}|{push.P256dh}|{name}|{phone.Language}";
         if (made == view.Away) return;
         try
         {
             await _relay.AwayAsync(pc, token, phone.Id, push?.Endpoint, push is null ? null : Sealed(new
             {
-                title = $"No word from {name} for 2 days",
-                body = "It said it was going to sleep or turning off. If it has only been off, all is well. If it has been used since, something may be keeping FocusCollie from getting online.",
+                title = Words.In(phone.Language, $"No word from {name} for 2 days"),
+                body = Words.In(phone.Language, "It said it was going to sleep or turning off. If it has only been off, all is well. If it has been used since, something may be keeping FocusCollie from getting online."),
                 pc, tag = $"{pc}-away", open = "activity",
             }, push), ct);
         }
@@ -975,7 +988,7 @@ public sealed class PhoneLink
         }
     }
 
-    private static string Shorten(string text) => text.Length <= 200 ? text : text[..199] + "…";
+    private static string Shorten(string text, int most = 200) => text.Length <= most ? text : text[..(most - 1)] + "…";
 
     // ---------- State ----------
 

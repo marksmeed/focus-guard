@@ -23,10 +23,10 @@ internal sealed class SentSitesDialog : StyledDialog
                 View = View.Details, FullRowSelect = true, HeaderStyle = ColumnHeaderStyle.Nonclickable, MultiSelect = false, BorderStyle = BorderStyle.FixedSingle,
                 Font = Theme.Body, Size = PxSize(Inner, 300), Margin = PxPad(0, 0, 0, 8), AccessibleName = "Names that were sent",
             };
-            list.Columns.Add("Website", Px(215));
-            list.Columns.Add("Sent", Px(105));
-            list.Columns.Add("What we found", Px(Inner - 215 - 105) - SystemInformation.VerticalScrollBarWidth - Px(4));
-            foreach (var s in sent) list.Items.Add(new ListViewItem(new[] { s.Site, s.At.ToLocalTime().ToString("d MMM HH:mm"), Answer(s) }));
+            list.Columns.Add(Words.Tr("Website"), Px(215));
+            list.Columns.Add(Words.Tr("Sent"), Px(105));
+            list.Columns.Add(Words.Tr("What we found"), Px(Inner - 215 - 105) - SystemInformation.VerticalScrollBarWidth - Px(4));
+            foreach (var s in sent) list.Items.Add(new ListViewItem(new[] { s.Site, Words.Tr(s.At.ToLocalTime().ToString("d MMM HH:mm")), Words.Tr(Answer(s)) }));
             Body.Controls.Add(list);
         }
         AcceptButton = CancelButton = AddButton("Close", FlatButton.Kind.Primary, DialogResult.OK);
