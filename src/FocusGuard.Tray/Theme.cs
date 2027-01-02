@@ -151,6 +151,7 @@ internal static class Theme
         var size = TextRenderer.MeasureText(g, text, font, Size.Empty, TextFormatFlags.NoPadding);
         var left = Px(dashed ? 10 : 22); // A dashed one has no dot.
         var w = size.Width + left + Px(dashed ? 10 : 8);
+        if (dashed) w = Math.Min(w, bounds.Width); // Its group can have any name. The list has its menu beside it.
         var h = Math.Min(bounds.Height, size.Height + Px(10));
         var r = new Rectangle(bounds.X, bounds.Y + (bounds.Height - h) / 2, w, h);
         if (r.Right > bounds.Right + 2) TextRenderer.CutOff?.Invoke(text);
@@ -164,8 +165,8 @@ internal static class Theme
         if (!dashed)
             using (var dot = new SolidBrush(fore))
                 g.FillEllipse(dot, r.X + Px(10), r.Y + h / 2 - Px(4), Px(8), Px(8));
-        TextRenderer.DrawText(g, text, font, new Rectangle(r.X + left, r.Y, w - left, h), fore,
-            TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(g, text, font, new Rectangle(r.X + left, r.Y, w - left - (dashed ? Px(6) : 0), h), fore,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
     }
 
     public static Label Label(string text, Font? font = null, Color? color = null) => new()

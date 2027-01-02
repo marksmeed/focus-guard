@@ -3454,7 +3454,7 @@ Couldn’t find out
 Won’t be sent
 = Gönderilmeyecek
 Sends after {0}
-= Şundan sonra gönderilir: {0}
+= Gönderim: {0} sonrası
 Waiting to be sent
 = Gönderilmeyi bekliyor
 Not sent

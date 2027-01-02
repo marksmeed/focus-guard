@@ -3454,7 +3454,7 @@ Couldn’t find out
 Won’t be sent
 = Wird nicht gesendet
 Sends after {0}
-= Wird gesendet nach {0}
+= Versand ab {0}
 Waiting to be sent
 = Wartet auf das Senden
 Not sent
