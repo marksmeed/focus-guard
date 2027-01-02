@@ -344,7 +344,11 @@ internal sealed class StepPanel : DrawnControl
                 using var ring = new Pen(Ui.AccentLight, 1.5f);
                 g.DrawEllipse(ring, dot);
             }
-            TextRenderer.DrawText(g, _steps[i], i == _current ? Ui.BodyBold : Ui.Body, new Rectangle(row.X + Px(36), row.Y, row.Width - Px(40), row.Height),
+            var usual = i == _current ? Ui.BodyBold : Ui.Body;
+            var room = row.Width - Px(40);
+            using var smaller = new Font(usual.FontFamily, usual.SizeInPoints * 0.88f, usual.Style);
+            var font = TextRenderer.MeasureText(_steps[i], usual, Size.Empty, TextFormatFlags.NoPadding).Width > room - Px(4) ? smaller : usual;
+            TextRenderer.DrawText(g, _steps[i], font, new Rectangle(row.X + Px(36), row.Y, room, row.Height),
                 i > _current ? Ui.AccentLight : Color.White, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
             y += pitch;
         }

@@ -63,7 +63,7 @@ internal abstract class StyledDialog : ChromeForm
             // Twice, as words can wrap another way in the height they get.
             for (var i = 0; i < 2; i++)
             {
-                ClientSize = new Size(Px(width), titleBar.Height + outer.PreferredSize.Height + Buttons.Height + Px(2));
+                ClientSize = new Size(Px(width), titleBar.Height + Math.Max(outer.PreferredSize.Height, Body.Bottom + Body.Margin.Bottom + outer.Padding.Bottom) + Buttons.Height + Px(2));
                 outer.PerformLayout();
             }
         };

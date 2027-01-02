@@ -144,7 +144,7 @@ Update
 To version {0}, keeping settings
 = A la versión {0}, conservando los ajustes
 Make my child’s Windows account an administrator again
-= Volver a hacer administradora la cuenta de Windows de mi hijo o hija
+= Devolver los derechos de administrador a mi hijo o hija
 Remove FocusCollie
 = Quitar FocusCollie
 Take it off this PC
@@ -174,7 +174,7 @@ Bad ones close
 No, thank you
 = No, gracias
 Stop anyone turning FocusCollie off, even administrators
-= Impedir que nadie desactive FocusCollie, ni siquiera los administradores
+= Que nadie desactive FocusCollie, ni un administrador
 Show the code
 = Mostrar el código
 Close
@@ -182,15 +182,15 @@ Close
 Minimise
 = Minimizar
 Welcome
-= Te damos la bienvenida
+= Bienvenida
 Child's account
-= Cuenta de tu hijo o hija
+= Cuenta infantil
 Parent PIN
 = PIN de padres
 Learning
 = Aprendizaje
 Unknown programs
-= Programas desconocidos
+= Apps desconocidas
 Unknown websites
 = Webs desconocidas
 Ready

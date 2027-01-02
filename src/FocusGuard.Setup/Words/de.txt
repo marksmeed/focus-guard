@@ -144,7 +144,7 @@ Update
 To version {0}, keeping settings
 = Auf Version {0}, die Einstellungen bleiben
 Make my child’s Windows account an administrator again
-= Das Windows-Konto meines Kindes wieder zum Administrator machen
+= Meinem Kind wieder Administratorrechte geben
 Remove FocusCollie
 = FocusCollie entfernen
 Take it off this PC
@@ -174,7 +174,7 @@ Bad ones close
 No, thank you
 = Nein, danke
 Stop anyone turning FocusCollie off, even administrators
-= Verhindern, dass jemand FocusCollie ausschaltet, auch Administratoren
+= Niemand darf FocusCollie ausschalten, auch kein Administrator
 Show the code
 = Code anzeigen
 Close

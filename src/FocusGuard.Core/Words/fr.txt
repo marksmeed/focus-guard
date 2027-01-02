@@ -1898,9 +1898,9 @@ Read the help pages, or email us.
 The email says which version you have, and nothing about your child or their apps.
 = L’e-mail indique votre version, et rien sur votre enfant ou ses applications.
 Help pages
-= Pages d’aide
+= Aide
 Contact support
-= Contacter l’assistance
+= Nous écrire
 Your privacy
 = Votre vie privée
 Your rules, PIN and parent email stay on this PC.
@@ -3948,7 +3948,7 @@ Works at this PC again, because no phone is connected
 
 # PhonesPage.cs
 Hide code
-= Masquer le code
+= Masquer
 Stop sharing
 = Ne plus partager
 Connected phones

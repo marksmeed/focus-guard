@@ -5496,9 +5496,9 @@ FocusCollie's main service can't start, so nothing is being blocked.
 
 # WebsitesPage.cs
 Any website not on a list is blocked.
-= Każda strona, której nie ma na liście, jest zablokowana.
+= Strony spoza listy są blokowane.
 Best once you've sorted the websites.
-= Najlepiej po posortowaniu stron.
+= Najlepsze po ich posortowaniu.
 Allowed, except websites I block
 = Dozwolone, oprócz zablokowanych
 Any website not on a list can be opened.

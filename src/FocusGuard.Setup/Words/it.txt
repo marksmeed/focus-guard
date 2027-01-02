@@ -174,7 +174,7 @@ Bad ones close
 No, thank you
 = No, grazie
 Stop anyone turning FocusCollie off, even administrators
-= Impedisci di disattivare FocusCollie, anche agli amministratori
+= Nessuno può disattivare FocusCollie, neanche un amministratore
 Show the code
 = Mostra il codice
 Close
@@ -182,9 +182,9 @@ Close
 Minimise
 = Riduci a icona
 Welcome
-= Ti diamo il benvenuto
+= Benvenuto
 Child's account
-= Account del figlio o figlia
+= Account del figlio
 Parent PIN
 = PIN genitore
 Learning

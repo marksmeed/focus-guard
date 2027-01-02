@@ -199,6 +199,7 @@ public sealed class WordList
         if (Dates(text) is { } date) return date;
         if (Times.IsMatch(text)) return InTimes.Replace(text, m => m.Value == "midnight" ? Lookup(m.Value) ?? m.Value : Dates(m.Value) ?? m.Value);
         if (text.Length > 2 && text[0] is '\u2713' or '\u25CB' && Lookup(text.Substring(2)) is { } step) return text.Substring(0, 2) + step; // "✓ Sort the apps"
+        if (text.StartsWith("\u2022  ", StringComparison.Ordinal)) return Work(text.Substring(3), depth + 1) is { } point ? text.Substring(0, 3) + point : null; // "•  One of a few lines"
         if (HoursAndMinutes.Match(text) is { Success: true } wait && Work(wait.Groups[1].Value, depth + 1) is { } hours && Work(wait.Groups[2].Value, depth + 1) is { } minutes) return hours + " " + minutes;
         if (Pieces(text, " · ", depth, all: false) is { } pieces) return pieces;
         // One sentence first, then several, each by itself, then one with a full stop inside a value, such as a name.

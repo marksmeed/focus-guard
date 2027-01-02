@@ -366,7 +366,7 @@ You can still connect yours in the Parent panel.
 Answer requests and give extra time, wherever you are.
 = Répondez aux demandes et donnez du temps en plus, où que vous soyez.
 Press Show the code, then point the phone’s camera at it.
-= Appuyez sur « Afficher le code », puis visez-le avec le téléphone.
+= Affichez le code et visez-le avec le téléphone.
 Tap the focusguard.uk link.
 = Touchez le lien focusguard.uk.
 Follow the steps on the phone.

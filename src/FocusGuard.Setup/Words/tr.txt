@@ -174,7 +174,7 @@ Bad ones close
 No, thank you
 = Hayır, teşekkürler
 Stop anyone turning FocusCollie off, even administrators
-= Yöneticiler bile olsa kimsenin FocusCollie’yi kapatmasına izin verme
+= Yöneticiler dahil kimse FocusCollie’yi kapatamasın
 Show the code
 = Kodu göster
 Close

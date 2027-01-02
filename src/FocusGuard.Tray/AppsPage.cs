@@ -394,7 +394,7 @@ internal sealed class AppsPage : UserControl
 
     /// <summary>One line, or two where the words are too long for the width.</summary>
     private void FitNeeded() => _needed.Height = Math.Max(Px(34),
-        TextRenderer.MeasureText(_needed.Text, _needed.Font, new Size(Math.Max(Px(100), _needed.Width - _needed.Padding.Horizontal - Px(4)), 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + Px(8));
+        TextRenderer.MeasureText(_needed.Text, _needed.Font, new Size(Math.Max(Px(100), _needed.Width - _needed.Padding.Horizontal - Px(26)), 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + Px(8));
 
     private string? EmptyText(string term)
     {

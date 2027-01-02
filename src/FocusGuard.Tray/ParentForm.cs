@@ -1579,6 +1579,7 @@ internal sealed class ParentForm : ChromeForm
         var added = new Dictionary<RowStyle, int>();
         void Fit()
         {
+            var changed = new List<Control>();
             foreach (var card in page.Controls.OfType<Card>())
             {
                 var row = page.RowStyles[page.GetRow(card)];
@@ -1586,9 +1587,11 @@ internal sealed class ParentForm : ChromeForm
                 // Not its Height, which can be far too much before the page is first laid out, and the page would stay that long.
                 var usual = (int)row.Height - added.GetValueOrDefault(row);
                 var more = Math.Max(0, Tall(words) + words.Margin.Vertical + card.Padding.Vertical + card.Margin.Vertical - usual);
-                if ((int)row.Height != usual + more) PlaceAgain(page);
+                if ((int)row.Height != usual + more) { PlaceAgain(page); changed.Add(words); }
                 (added[row], row.Height) = (more, usual + more);
             }
+            // The words stay where they were for the old height otherwise.
+            if (changed.Count > 0 && page.IsHandleCreated) page.BeginInvoke(() => { foreach (var words in changed) words.Parent?.PerformLayout(); });
             page.AutoScrollMinSize = new Size(0, Px(height()) + added.Where(a => a.Key.Height > 0).Sum(a => a.Value));
         }
         foreach (var card in page.Controls.OfType<Card>())
@@ -3010,11 +3013,12 @@ internal sealed class ParentForm : ChromeForm
             // Room for the badge only when there is one; a label too long for one line wraps onto two rather than being cut.
             var badgeSize = Px(22);
             var textWidth = Width - (_badge > 0 ? Px(64) + badgeSize : Px(52));
-            // Beside a badge a long label isn't bold, and is a little smaller if that keeps it on one line.
+            // A long label isn't bold, and is a little smaller if that keeps it on one line.
             using var bold = new Font(Theme.Nav, FontStyle.Bold);
             using var smaller = new Font(Theme.Nav.FontFamily, Theme.Nav.SizeInPoints * 0.92f);
+            using var smallest = new Font(Theme.Nav.FontFamily, Theme.Nav.SizeInPoints * 0.84f);
             bool Fits(Font f) => TextRenderer.MeasureText(g, Text, f, Size.Empty, TextFormatFlags.NoPadding).Width <= textWidth;
-            var font = _selected && Fits(bold) ? bold : _badge > 0 && !Fits(Theme.Nav) && Fits(smaller) ? smaller : Theme.Nav;
+            var font = _selected && Fits(bold) ? bold : Fits(Theme.Nav) ? Theme.Nav : Fits(smaller) ? smaller : Fits(smallest) ? smallest : Theme.Nav;
             var flags = TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.NoPadding;
             var size = TextRenderer.MeasureText(g, Text, font, new Size(textWidth, Height), flags);
             var top = Math.Max(0, (Height - size.Height) / 2);

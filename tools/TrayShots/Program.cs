@@ -778,8 +778,8 @@ internal static class Program
                 foreach (Control arrow in card.Controls) if (arrow.Visible && !card.ClientRectangle.Contains(arrow.Bounds)) Fault($"cover-lessons-{children}{name}: an arrow is outside the card");
                 foreach (Control c in cover.Controls) if (c != card && c.Visible && c.Bounds.IntersectsWith(card.Bounds)) Fault($"cover-lessons-{children}{name}: {c.GetType().Name} \"{c.Text}\" is over the lessons");
                 var arrows = card.Controls.OfType<SkyArrow>().ToList();
-                arrows.Single(a => a.AccessibleName == "The next school day").PerformClick();
-                if (children > 2) arrows.Single(a => a.AccessibleName == "The next child").PerformClick();
+                arrows.Single(a => a.AccessibleName == Words.Tr("The next school day")).PerformClick();
+                if (children > 2) arrows.Single(a => a.AccessibleName == Words.Tr("The next child")).PerformClick();
                 SaveWindow($"cover-lessons-{children}-next{name}", cover);
                 go.Invoke(cover, new[] { Enum.ToObject(go.GetParameters()[0].ParameterType, 2) });
                 if (card.Visible) Fault($"cover-lessons-{children}{name}: the lessons are still there behind the PIN");

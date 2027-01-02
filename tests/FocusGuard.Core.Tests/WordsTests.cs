@@ -55,6 +55,7 @@ public class WordsTests
     [InlineData("de", "Not on the allowed list. Save your work.", "Nicht auf der Liste der erlaubten. Save your work.")]
     [InlineData("fr", "Rules for apps:", "Règles des applications\u00a0:")]
     [InlineData("de", "✓ Sort the apps", "✓ Apps einsortieren")]
+    [InlineData("de", "•  Sort the apps", "•  Apps einsortieren")]
     [InlineData("fr", "Good morning, Sam", "Bonjour, Sam")]
     [InlineData("de", "Outside Games time.", "Außerhalb der Zeit für Spiele.")]
     [InlineData("de", "2 hours 5 minutes to go", "Noch 2 Stunden 5 Minuten")]

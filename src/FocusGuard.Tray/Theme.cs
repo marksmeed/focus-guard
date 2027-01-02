@@ -36,6 +36,7 @@ internal static class Theme
     public static Font Body { get; } = new(UiFamily, 10.5f);
     public static Font BodyBold { get; } = new(UiFamily, 10.5f, FontStyle.Bold);
     public static Font Hint { get; } = new(UiFamily, 9f);
+    public static Font HintBold { get; } = new(UiFamily, 9f, FontStyle.Bold);
     public static Font CardTitle { get; } = new(UiDisplay, 12f, FontStyle.Bold);
     public static Font PageTitle { get; } = new(UiDisplay, 18f, FontStyle.Bold);
     public static Font DialogTitle { get; } = new(UiDisplay, 13.5f, FontStyle.Bold);
@@ -453,10 +454,14 @@ internal sealed class Segmented : DrawnControl
     /// <summary>Wider parts for longer words, instead of all the same. Without it, only when the longest wouldn't fit.</summary>
     public bool FitWords { get; init; }
 
+    /// <summary>Smaller letters when long words leave no room between the choices.</summary>
+    private bool Tight => NeededWidth - Px(6) * _items.Count > Width;
+    private Font Letters(bool bold) => Tight ? (bold ? Theme.HintBold : Theme.Hint) : bold ? Theme.BodyBold : Font;
+
     /// <summary>Where one of the choices is drawn.</summary>
     private Rectangle Cell(int index)
     {
-        var words = _items.Select(i => TextRenderer.MeasureText(i.Label, Theme.BodyBold, Size.Empty, TextFormatFlags.NoPadding).Width).ToList();
+        var words = _items.Select(i => TextRenderer.MeasureText(i.Label, Letters(true), Size.Empty, TextFormatFlags.NoPadding).Width).ToList();
         var w = (float)Width / _items.Count;
         if (!FitWords && words.Max() <= w) return new Rectangle((int)(index * w), 0, (int)w, Height - 1);
         var spare = (Width - words.Sum()) / (float)_items.Count;
@@ -524,7 +529,7 @@ internal sealed class Segmented : DrawnControl
                 using var pen = new Pen(Theme.Border);
                 g.DrawLine(pen, cell.X, Px(6), cell.X, Height - Px(7));
             }
-            TextRenderer.DrawText(g, _items[i].Label, i == _selected ? Theme.BodyBold : Font, cell,
+            TextRenderer.DrawText(g, _items[i].Label, Letters(i == _selected), cell,
                 i == _selected ? Color.White : Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
     }

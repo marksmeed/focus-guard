@@ -5772,7 +5772,7 @@ Open FocusCollie to start.
 Unsorted programs stay open until you start blocking.
 = Los programas sin clasificar siguen abiertos hasta que empieces a bloquear.
 Your child isn't signed in, so sign in to their account and check again.
-= Tu hijo o hija no ha iniciado sesión, así que entra en su cuenta y comprueba otra vez.
+= Entra en la cuenta de tu hijo o hija y comprueba otra vez.
 {0}, in homework mode too
 = {0}, también en el modo deberes
 Uninstalling it may delete saved games.
