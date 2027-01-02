@@ -196,7 +196,7 @@ internal sealed class PinBox : Panel
 }
 
 /// <summary>A selectable card: round initial avatar (or glyph), a name and a line under it.</summary>
-internal sealed class ChoiceCard : Control
+internal sealed class ChoiceCard : DrawnControl
 {
     private bool _selected;
     private bool _hover;
@@ -287,7 +287,7 @@ internal sealed class ChoiceCard : Control
 }
 
 /// <summary>The teal left panel: white shield, product name and the list of steps (done = tick, current = filled pill, upcoming = ring).</summary>
-internal sealed class StepPanel : Control
+internal sealed class StepPanel : DrawnControl
 {
     private List<string> _steps = new();
     private int _current;
@@ -353,7 +353,7 @@ internal sealed class StepPanel : Control
 }
 
 /// <summary>One line of the Installing checklist: ring while waiting, teal dot while running, green tick when done, rose cross on failure.</summary>
-internal sealed class CheckRow : Control
+internal sealed class CheckRow : DrawnControl
 {
     public enum State { Waiting, Running, Done, Failed }
     private State _state;
@@ -402,7 +402,7 @@ internal sealed class CheckRow : Control
 }
 
 /// <summary>A QR code with the white border scanners need, drawn on whole pixels so it stays sharp.</summary>
-internal sealed class QrBox : Control
+internal sealed class QrBox : DrawnControl
 {
     private const int Border = 4;
     private string[]? _rows;
@@ -443,7 +443,7 @@ internal sealed class QrBox : Control
 }
 
 /// <summary>One thing FocusGuard is doing now: a picture, a bold line and a smaller one that wraps.</summary>
-internal sealed class InfoRow : Control
+internal sealed class InfoRow : DrawnControl
 {
     private static readonly int Left0 = Px(50);
     private readonly string _glyph, _detail;

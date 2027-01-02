@@ -569,7 +569,7 @@ internal static class Sky
 }
 
 /// <summary>One line of text on the sky. Text too long for its place gets smaller first, and is only then cut off.</summary>
-internal sealed class SkyText : Control
+internal sealed class SkyText : DrawnControl
 {
     public const string Plain = "Segoe UI";
     public const string Light = "Segoe UI Light";

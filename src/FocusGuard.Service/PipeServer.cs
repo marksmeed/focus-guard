@@ -211,6 +211,7 @@ public sealed partial class PipeServer : BackgroundService
             case IpcCommands.CheckLists:
             case IpcCommands.SetBetaUpdates:
             case IpcCommands.SetClosingNotice:
+            case IpcCommands.SetLanguage:
             case IpcCommands.SelfCheck:
             case IpcCommands.CheckSelfNow:
             case IpcCommands.StartLearning:
@@ -314,6 +315,16 @@ public sealed partial class PipeServer : BackgroundService
         var changed = _runtime.Config.ClosingNotice != request.Minutes;
         _runtime.UpdateConfig(c => c with { ClosingNotice = request.Minutes });
         if (changed) NoteSetting("Warning before closing", $"Set to {request.Minutes} minutes", $"The warning before apps and websites close was set to {request.Minutes} minutes", now, null);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SetLanguage(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.Language is { } asked && !Words.Known(asked)) return IpcResponse.Fail("Choose a language from the list.");
+        var changed = _runtime.Config.Language != request.Language;
+        _runtime.UpdateConfig(c => c with { Language = request.Language });
+        var name = Words.Languages.FirstOrDefault(l => l.Key == request.Language).Value;
+        if (changed) NoteSetting("Language", name is null ? "Set to the language of Windows" : $"Set to {name}", name is null ? "FocusCollie now uses the language of Windows" : $"FocusCollie's language was set to {name}", now, null);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
@@ -439,6 +450,7 @@ public sealed partial class PipeServer : BackgroundService
         IpcCommands.CheckSelfNow => CheckSelfNow(),
         IpcCommands.SetBetaUpdates => SetBetaUpdates(request, now),
         IpcCommands.SetClosingNotice => SetClosingNotice(request, now),
+        IpcCommands.SetLanguage => SetLanguage(request, now),
         IpcCommands.StartLearning => StartLearning(now, phone),
         IpcCommands.EndLearning => EndLearning(now, phone),
         IpcCommands.KeepLearning => KeepLearning(now, phone),

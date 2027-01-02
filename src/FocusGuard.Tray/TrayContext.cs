@@ -12,7 +12,7 @@ internal sealed class TrayContext : ApplicationContext
     private string? _updatingShown;
     private readonly NotifyIcon _icon;
     private readonly ToolStripMenuItem _statusItem = new("Connecting…") { Enabled = false };
-    private readonly ToolStripMenuItem _askItem = new("Ask for more time");
+    private readonly ToolStripMenuItem _askItem = new("Ask for more time"), _parentItem = new("Parent…");
     private readonly System.Windows.Forms.Timer _poll = new() { Interval = 3000 };
     private StatusInfo? _status;
     private DateTimeOffset _lastSeenBlock = DateTimeOffset.Now;
@@ -30,7 +30,8 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(_askItem);
         menu.Items.Add(_historyItem);
-        menu.Items.Add("Parent…", null, async (_, _) => await OpenParentAsync());
+        menu.Items.Add(_parentItem);
+        _parentItem.Click += async (_, _) => await OpenParentAsync();
         menu.Opening += (_, _) => FillAskMenu(_askItem.DropDownItems);
         MenuRenderer.Apply(menu);
         menu.ShowImageMargin = false;
@@ -77,7 +78,7 @@ internal sealed class TrayContext : ApplicationContext
             Directory.CreateDirectory(dir);
             File.WriteAllText(file, version);
             if (last.Length > 0)
-                _icon.ShowBalloonTip(6000, "FocusCollie", $"Updated to version {version}. FocusCollie is running; it lives here by the clock.", ToolTipIcon.Info);
+                _icon.Say(6000, "FocusCollie", $"Updated to version {version}. FocusCollie is running; it lives here by the clock.");
         }
         catch
         {
@@ -106,7 +107,7 @@ internal sealed class TrayContext : ApplicationContext
         {
             _learningTold = stamp; // Then it may be said again after signing in.
         }
-        _icon.ShowBalloonTip(10000, learning.Early ? Learning.ReadyTitle : "FocusCollie", Learning.Text(learning) + " Click the FocusCollie shield by the clock and then Parent sign-in to look.", ToolTipIcon.Info);
+        _icon.Say(10000, learning.Early ? Learning.ReadyTitle : "FocusCollie", Learning.Text(learning) + " Click the FocusCollie shield by the clock and then Parent sign-in to look.");
     }
 
     private DateTime _openParentHandled = DateTime.UtcNow.AddMinutes(-2), _exampleHandled = DateTime.UtcNow.AddMinutes(-2);
@@ -150,13 +151,39 @@ internal sealed class TrayContext : ApplicationContext
         if (IsNew(OpenParentFlag, ref _openParentHandled)) await OpenParentAsync();
     }
 
+    private static readonly System.Globalization.CultureInfo Windows = System.Globalization.CultureInfo.CurrentUICulture;
+
+    /// <summary>A parent can choose another language than the one Windows is in. What is open is opened again in it.</summary>
+    private void FollowLanguage(StatusInfo status)
+    {
+        if (!Words.Use(Words.Choose(status.Language, Windows))) return;
+        _askItem.Text = "Ask for more time";
+        _parentItem.Text = "Parent…";
+        if (DayToPutAway() is { Visible: true } day)
+        {
+            day.Close();
+            ShowDay();
+        }
+        // One that is locked, or has times that aren't saved, stays as it is until it is closed.
+        if (_parentForm is { IsDisposed: false, IsLocked: false, HasUnsaved: false } parent)
+        {
+            var (pin, page, bounds, state) = (parent.OpenedWith, parent.Page, parent.Bounds, parent.WindowState);
+            parent.Close();
+            ShowParent(pin);
+            if (_parentForm is null) return;
+            _parentForm.OpenPage(page);
+            if (state == FormWindowState.Maximized) _parentForm.WindowState = state;
+            else _parentForm.Bounds = bounds;
+        }
+    }
+
     private async Task RefreshAsync()
     {
         var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.Status, CoverUp = _pcCover is { IsDisposed: false, Visible: true } });
         if (!response.Ok || response.Status is null)
         {
             _statusItem.Text = response.Error ?? "FocusCollie is not responding";
-            _icon.Text = "FocusCollie: not running";
+            _icon.Text = Truncate(Words.Tr("FocusCollie: not running"), 63);
             _day?.ShowStatus(null);
             _timeLeft.Set(new(), null); // Nothing closes while it isn't running.
             return;
@@ -166,6 +193,7 @@ internal sealed class TrayContext : ApplicationContext
         if (_pcCover is not { IsDisposed: false }) foreach (var answer in AskAnswer.Between(_status, response.Status, DateTimeOffset.Now)) _answers.Enqueue(answer);
         if (_answers.TryDequeue(out var told)) Toast.Pop(told.Title, told.Text); // One at a time, as they show in the same place.
         _status = response.Status;
+        FollowLanguage(_status);
         PinPromptDialog.PinOff = _status.PinOff;
         _day?.ShowStatus(_status);
         ShowHomework(_status.HomeworkToDo);
@@ -174,14 +202,14 @@ internal sealed class TrayContext : ApplicationContext
         _historyItem.Text = _status.SearchWordsOn ? "Your parent can see which websites you visit and what you search for" : "Your parent can see which websites you visit";
         var text = Format.Status(_status);
         _statusItem.Text = text;
-        _icon.Text = Truncate("FocusCollie: " + text, 63);
+        _icon.Text = Truncate("FocusCollie: " + Words.Tr(text), 63);
 
         var fresh = _status.RecentBlocks.Where(b => !b.Quiet && b.At > _lastSeenBlock).OrderBy(b => b.At).ToList();
         if (fresh.Count > 0)
         {
             _lastSeenBlock = fresh[^1].At;
             if (fresh.LastOrDefault(b => b.RuleId is null) is { } setup)
-                _icon.ShowBalloonTip(5000, "FocusCollie", Format.Block(setup), ToolTipIcon.Info); // blocking is off
+                _icon.Say(5000, "FocusCollie", Format.Block(setup)); // blocking is off
         }
         TellAboutLearning(_status.Learning);
         _stuckClose.Ask(_status.CloseNormally);
@@ -191,8 +219,8 @@ internal sealed class TrayContext : ApplicationContext
         if (_status.UpdatingTo is { } version && _updatingShown != version)
         {
             _updatingShown = version;
-            _icon.ShowBalloonTip(6000, "FocusCollie is updating",
-                $"Installing version {version}. FocusCollie will close and open again in about a minute.", ToolTipIcon.Info);
+            _icon.Say(6000, "FocusCollie is updating",
+                $"Installing version {version}. FocusCollie will close and open again in about a minute.");
         }
         _parentForm?.ShowStatus(_status);
         ShowExampleIfSetupAsked();
@@ -318,7 +346,7 @@ internal sealed class TrayContext : ApplicationContext
             if (rule.Kind == RuleKind.Site && _status is { WebsitesOn: false }) continue; // Nothing to ask for.
             var item = new ToolStripMenuItem(rule.Name);
             foreach (var minutes in new[] { 15, 30, 60 })
-                item.DropDownItems.Add($"{minutes} minutes", null, async (_, _) => await AskAsync(rule.Id, rule.Name, minutes));
+                item.DropDownItems.Add(new ToolStripMenuItem($"{minutes} minutes", null, async (_, _) => await AskAsync(rule.Id, rule.Name, minutes)));
             (rule.Kind == RuleKind.Site ? websites.DropDownItems : items).Add(item);
         }
         // One that is always allowed can still run out of time for today.
@@ -326,19 +354,19 @@ internal sealed class TrayContext : ApplicationContext
         {
             var item = new ToolStripMenuItem(limit.Name);
             foreach (var minutes in new[] { 15, 30, 60 })
-                item.DropDownItems.Add($"{minutes} minutes", null, async (_, _) => await AskAsync(limit.RuleId, limit.Name, minutes));
+                item.DropDownItems.Add(new ToolStripMenuItem($"{minutes} minutes", null, async (_, _) => await AskAsync(limit.RuleId, limit.Name, minutes)));
             websites.DropDownItems.Add(item);
         }
         if (websites.DropDownItems.Count > 0) items.Add(websites);
         var other = new ToolStripMenuItem("Something else");
         foreach (var minutes in new[] { 15, 30, 60 })
-            other.DropDownItems.Add($"{minutes} minutes", null, async (_, _) => await AskAsync(RuleEngine.UnlistedRuleId, "Something else", minutes));
+            other.DropDownItems.Add(new ToolStripMenuItem($"{minutes} minutes", null, async (_, _) => await AskAsync(RuleEngine.UnlistedRuleId, "Something else", minutes)));
         items.Add(other);
         if (_status is { Enabled: true, PcHours.On: true })
         {
             var pc = new ToolStripMenuItem(PcHours.MoreTime);
             foreach (var minutes in new[] { 30, 60, 120 })
-                pc.DropDownItems.Add($"{minutes} minutes", null, async (_, _) => await AskAsync(PcHours.RuleId, "time on the account", minutes));
+                pc.DropDownItems.Add(new ToolStripMenuItem($"{minutes} minutes", null, async (_, _) => await AskAsync(PcHours.RuleId, "time on the account", minutes)));
             items.Add(pc);
         }
     }
@@ -440,7 +468,7 @@ internal sealed class TrayContext : ApplicationContext
     private async Task AskAsync(string ruleId, string name, int minutes)
     {
         var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.AskForTime, RuleId = ruleId, Minutes = minutes });
-        _icon.ShowBalloonTip(4000, "FocusCollie",
+        _icon.Say(4000, "FocusCollie",
             response.Ok ? $"Asked for {minutes} minutes of {name}. A parent can approve it." : response.Error ?? "Request failed",
             response.Ok ? ToolTipIcon.Info : ToolTipIcon.Warning);
     }
@@ -503,8 +531,9 @@ internal sealed class TrayContext : ApplicationContext
     {
         _parentForm = new ParentForm(pin);
         _parentForm.FormClosed += (_, _) => _parentForm = null;
-        _parentForm.Locked += (_, why) => _icon.ShowBalloonTip(6000, "Parent panel locked",
-            _status is { PinOff: true } ? why : $"{why} Click the FocusCollie shield by the clock, then Parent sign-in, and type the PIN to carry on where you left off.", ToolTipIcon.Info);
+        _parentForm.Locked += (_, why) => _icon.Say(6000, "Parent panel locked",
+            _status is { PinOff: true } ? why : $"{why} Click the FocusCollie shield by the clock, then Parent sign-in, and type the PIN to carry on where you left off.");
+        _parentForm.LanguageChosen += (_, status) => FollowLanguage(_status = status);
         _parentForm.ChildPageWanted += (child, status) =>
         {
             // The next status comes in a few seconds, and until then this one may not know a child who was just added.

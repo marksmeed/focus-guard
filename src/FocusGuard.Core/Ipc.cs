@@ -75,6 +75,8 @@ public static class IpcCommands
     public const string SetBetaUpdates = "setBetaUpdates";
     /// <summary>How long before an app or website closes the child is told (Minutes). Needs the PIN.</summary>
     public const string SetClosingNotice = "setClosingNotice";
+    /// <summary>The language words are shown in on this PC (Language; null for the one Windows is in). Needs the PIN.</summary>
+    public const string SetLanguage = "setLanguage";
     /// <summary>How FocusGuard's last check of itself went. Needs the PIN, so a child can't see what they managed to stop.</summary>
     public const string SelfCheck = "selfCheck";
     /// <summary>Has FocusGuard check itself now. Needs the PIN.</summary>
@@ -262,6 +264,8 @@ public sealed record IpcRequest
     /// <summary>For <see cref="IpcCommands.SetParentLock"/>: when the lock ends by itself. 0 for not at all, null to leave that as it is.</summary>
     public int? EndMinutes { get; init; }
     public string? NewPin { get; init; }
+    /// <summary>For SetLanguage.</summary>
+    public string? Language { get; init; }
     public bool? Enabled { get; init; }
     public string? ExePath { get; init; }
     /// <summary>For UninstallStarted and UninstallEnded.</summary>
@@ -540,6 +544,8 @@ public sealed record StatusInfo
     public bool SafeSearchOn { get; init; } = true;
     /// <summary>How many minutes before something closes the child is told.</summary>
     public int ClosingNotice { get; init; } = Core.ClosingNotice.Default;
+    /// <summary>The language a parent chose for this PC. Null for the one Windows is in.</summary>
+    public string? Language { get; init; }
     public bool NoAiAnswersOn { get; init; }
     /// <summary>The extension it needs is in Chrome's store, so a parent can turn it on.</summary>
     public bool NoAiAnswersReady { get; init; }

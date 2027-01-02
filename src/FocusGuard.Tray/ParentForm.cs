@@ -340,7 +340,7 @@ internal sealed class ParentForm : ChromeForm
         {
             if (key.Length == 0)
             {
-                var heading = new Label { Text = text.ToUpperInvariant(), AutoSize = false, Width = Px(180), Font = Theme.Hint, ForeColor = Theme.AccentLight, BackColor = Theme.Accent, TextAlign = ContentAlignment.BottomLeft, Padding = PxPad(14, 0, 0, 2) };
+                var heading = new Label { Text = Core.Words.Tr(text).ToUpper(Core.Words.CultureOf(Core.Words.Language)), AutoSize = false, Width = Px(180), Font = Theme.Hint, ForeColor = Theme.AccentLight, BackColor = Theme.Accent, TextAlign = ContentAlignment.BottomLeft, Padding = PxPad(14, 0, 0, 2) };
                 headings.Add(heading);
                 list.Controls.Add(heading);
                 continue;
@@ -1542,7 +1542,23 @@ internal sealed class ParentForm : ChromeForm
         noticeGrid.Controls.Add(_closingNotice, 1, 0);
         noticeCard.Controls.Add(noticeGrid);
 
-        var page = Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (appsCard, SizeType.Absolute, Px(116)), (noticeCard, SizeType.Absolute, Px(116)),
+        var languageCard = new Card { Padding = PxPad(16, 12, 16, 12), Margin = PxPad(0, 0, 0, 12) };
+        var languageGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
+        languageGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        languageGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var languageText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
+        languageText.Controls.Add(Theme.Label("Language", Theme.CardTitle));
+        var languageHint = Theme.Label("What you and your child see on this PC. Your phone has its own choice.", Theme.Body, Theme.TextSecondary);
+        languageHint.MaximumSize = PxSize(400, 0);
+        languageText.Controls.Add(languageHint);
+        _language.Items.Add("Same as Windows");
+        foreach (var (_, name) in Core.Words.Languages) _language.Items.Add(name);
+        _language.SelectionChangeCommitted += async (_, _) => await ChooseLanguageAsync();
+        languageGrid.Controls.Add(languageText, 0, 0);
+        languageGrid.Controls.Add(_language, 1, 0);
+        languageCard.Controls.Add(languageGrid);
+
+        var page = Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (languageCard, SizeType.Absolute, Px(92)), (appsCard, SizeType.Absolute, Px(116)), (noticeCard, SizeType.Absolute, Px(116)),
             (pinCard, SizeType.Absolute, Px(92)), (_virusCard, SizeType.Absolute, 0), (emailCard, SizeType.Absolute, Px(92)), (authCard, SizeType.Absolute, Px(104)), (wordCard, SizeType.Absolute, Px(104)), (accountCard, SizeType.Absolute, Px(116)), (sendCard, SizeType.Absolute, Px(142)), (sitesCard, SizeType.Absolute, Px(172)), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
@@ -1997,7 +2013,7 @@ internal sealed class ParentForm : ChromeForm
     // ---------- Antivirus ----------
 
     /// <summary>The Settings page without the antivirus card, and that card, which is only there when there is an antivirus.</summary>
-    private const int SettingsHeight = 1156, AntivirusHeight = 124;
+    private const int SettingsHeight = 1248, AntivirusHeight = 124;
 
     private readonly Card _virusCard = new() { Padding = PxPad(16, 12, 16, 12), Margin = PxPad(0, 0, 0, 12) };
     private readonly Label _virusTitle = Theme.Label("", Theme.CardTitle), _virusTodo = Theme.Label("", Theme.Body, Theme.Stop), _virusStatus = Theme.Label("", Theme.Body, Theme.TextSecondary);
@@ -2205,6 +2221,7 @@ internal sealed class ParentForm : ChromeForm
         _allowUnlisted.Checked = status.DefaultGroup == Group.Always;
         _autoSort.Checked = status.AutoSortApps;
         ShowClosingNotice(status);
+        ShowLanguage(status);
         _historyOn.Checked = status.SiteHistoryOn;
         _searchesOn.Checked = status.SearchWordsOn;
         _searchesOn.Enabled = status.SiteHistoryOn;
@@ -2425,7 +2442,7 @@ internal sealed class ParentForm : ChromeForm
 
     private void LoadGroup(AppGroup group)
     {
-        if (!_groupName.Focused) _groupName.Text = group.Name;
+        if (!_groupName.Focused) _groupName.Text = Core.Words.Tr(group.Name);
         ShowTimes(group);
         UpdateGroupSummary();
     }
@@ -2564,7 +2581,7 @@ internal sealed class ParentForm : ChromeForm
         _idle.Reset();
         var changed = group with
         {
-            Name = _groupName.Text.Trim(),
+            Name = _groupName.Text.Trim() is var name && name == Core.Words.Tr(group.Name) ? group.Name : name, // "Games" stays "Games" in every language.
             Schedule = _grid.GetWindows(),
             DailyLimitMinutes = ChosenLimit(_limit),
             WeekendLimitMinutes = _weekendLimit.SelectedValue is int w && w != SameAsSchoolDays ? Math.Max(w, 0) : null,
@@ -2877,7 +2894,7 @@ internal sealed class ParentForm : ChromeForm
         int Count(ActivityType t) => today.Count(a => a.Kind == t);
         _activitySummary.Text = today.Count == 0
             ? "Nothing yet today. Kept on this PC for 30 days."
-            : $"Today: {Count(ActivityType.Blocked)} closed · {Count(ActivityType.Asked)} asked for more time · {Count(ActivityType.Allowed)} allowed · {Count(ActivityType.Declined)} declined{(Count(ActivityType.LimitReached) > 0 ? $" · {Count(ActivityType.LimitReached)} daily limit reached" : "")}. Kept on this PC for 30 days.";
+            : $"Today: {Count(ActivityType.Blocked)} closed · {Count(ActivityType.Asked)} request{(Count(ActivityType.Asked) == 1 ? "" : "s")} for more time · {Count(ActivityType.Allowed)} allowed · {Count(ActivityType.Declined)} declined{(Count(ActivityType.LimitReached) > 0 ? $" · {Count(ActivityType.LimitReached)} daily limit reached" : "")}. Kept on this PC for 30 days.";
     }
 
     /// <summary>What to say after the running programs were checked.</summary>
@@ -2888,6 +2905,35 @@ internal sealed class ParentForm : ChromeForm
         1 => " 1 unknown program was left open. Sort it under Unsorted on the Apps page.",
         _ => $" {count} unknown programs were left open. Sort them under Unsorted on the Apps page.",
     };
+
+    private readonly ComboBox _language = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = Px(190), Font = Theme.Body, Anchor = AnchorStyles.Right, AccessibleName = "Language" };
+
+    /// <summary>The parent chose another language, so the panel has to be made again: its words are put in when it is made.</summary>
+    public event EventHandler<StatusInfo>? LanguageChosen;
+    /// <summary>The PIN this was opened with, to open it again in another language.</summary>
+    internal string OpenedWith => _pin;
+    internal string Page => _page;
+    internal void OpenPage(string page) => ShowPage(page);
+    internal bool HasUnsaved => _groupDirty;
+
+    private void ShowLanguage(StatusInfo status)
+    {
+        if (!_language.DroppedDown) _language.SelectedIndex = Core.Words.Languages.ToList().FindIndex(l => l.Key == status.Language) + 1;
+    }
+
+    private async Task ChooseLanguageAsync()
+    {
+        var chosen = _language.SelectedIndex <= 0 ? null : Core.Words.Languages[_language.SelectedIndex - 1].Key;
+        if (_last is not { } status || chosen == status.Language) return;
+        if (_groupDirty)
+        {
+            ShowLanguage(status);
+            ShowMessage(false, "You changed the times of a group and haven’t saved them. Save them first.");
+            return;
+        }
+        if (await SendAsync(new IpcRequest { Command = IpcCommands.SetLanguage, Language = chosen }, "The language is changed.")) LanguageChosen?.Invoke(this, _last!);
+        else ShowLanguage(_last!);
+    }
 
     private void ShowClosingNotice(StatusInfo status) => _closingNotice.Select(ClosingNotice.Choices.ToList().IndexOf(status.ClosingNotice));
 
@@ -2915,7 +2961,7 @@ internal sealed class ParentForm : ChromeForm
 
     // ---------- Small controls used only here ----------
 
-    private sealed class NavItem : Control
+    private sealed class NavItem : DrawnControl
     {
         private bool _selected;
         private int _badge;
@@ -2977,7 +3023,7 @@ internal sealed class ParentForm : ChromeForm
         }
     }
 
-    private sealed class Tile : Control
+    private sealed class Tile : DrawnControl
     {
         private bool _hover;
 
@@ -3018,7 +3064,7 @@ internal sealed class ParentForm : ChromeForm
         }
     }
 
-    internal sealed class FilterPill : Control
+    internal sealed class FilterPill : DrawnControl
     {
         private bool _selected;
 
@@ -3059,7 +3105,7 @@ internal sealed class ParentForm : ChromeForm
         }
     }
 
-    internal sealed class RadioCard : Control
+    internal sealed class RadioCard : DrawnControl
     {
         private bool _checked;
 

@@ -370,7 +370,8 @@ internal sealed class AppsPage : UserControl
         if (_needed.Visible)
         {
             var link = _showNeeded ? "Hide the programs this PC needs" : needed.Count == 1 ? "Show 1 program this PC needs" : $"Show {needed.Count} programs this PC needs";
-            _needed.Text = link + "  Never closed, so there’s nothing to choose.";
+            link = Words.Tr(link); // The same words as are shown, for how long the link is.
+            _needed.Text = link + "  " + Words.Tr("Never closed, so there’s nothing to choose.");
             _needed.LinkArea = new LinkArea(0, link.Length);
         }
         // Someone who looks for one by name is told that it is fine.
@@ -607,7 +608,7 @@ internal sealed class StepBar : Card
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, Px(22)));
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        foreach (var label in new[] { _title, _text })
+        foreach (var label in new System.Windows.Forms.Label[] { _title, _text })
         {
             label.AutoSize = false;
             label.Dock = DockStyle.Fill;
@@ -630,6 +631,7 @@ internal sealed class StepBar : Card
     public void Say(string title, string text, string? link = null)
     {
         _title.Text = title;
+        (text, link) = (Words.Tr(text), link is null ? null : Words.Tr(link)); // The same words as are shown, for where the link is.
         var all = link is null ? text : $"{text} {link}";
         if (_text.Text == all) return;
         _text.Text = all;
@@ -656,7 +658,7 @@ internal sealed class StepBar : Card
 }
 
 /// <summary>A word with a line under it when chosen, to switch between two lists.</summary>
-internal sealed class LineTab : Control
+internal sealed class LineTab : DrawnControl
 {
     private bool _selected;
 
@@ -692,7 +694,7 @@ internal sealed class LineTab : Control
 }
 
 /// <summary>Shows only one kind of app, such as Games. One box however many groups a parent makes.</summary>
-internal sealed class GroupPicker : Control
+internal sealed class GroupPicker : DrawnControl
 {
     private const string All = "All groups";
     private List<AppGroup> _groups = new();

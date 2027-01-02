@@ -240,7 +240,7 @@ internal sealed class HomeworkPage : UserControl
 }
 
 /// <summary>Rows with a name, what kind of thing it is, and a button to add it to homework mode or take it out. Groups have a tick instead, and stay on the list without it.</summary>
-internal sealed class HomeworkList : Control
+internal sealed class HomeworkList : DrawnControl
 {
     private readonly VScrollBar _scroll = new() { Dock = DockStyle.Right };
     private List<HomeworkItem> _items = new();

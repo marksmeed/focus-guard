@@ -1,0 +1,334 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace FocusGuard.Core;
+
+/// <summary>
+/// FocusCollie's words in other languages. The code itself only knows English: the rules, the saved files and the messages between
+/// the programs are all in English, so what is blocked never depends on a language. A text is put in the reader's language at the
+/// last moment, where it is shown: on a window (Shown.cs in the tray and in Setup) or in an alert for a phone. To find the words
+/// for "Outside Games time", the sentence it was made from is looked for, "Outside {0} time", and then the words for "Games".
+/// Anything a language doesn't have shows in English. How to add words: docs/languages.md.
+/// </summary>
+public static class Words
+{
+    /// <summary>What can be chosen, each by its own name.</summary>
+    public static readonly IReadOnlyList<KeyValuePair<string, string>> Languages = new KeyValuePair<string, string>[]
+    {
+        new("en", "English"), new("de", "Deutsch"), new("es", "Español"), new("fr", "Français"), new("it", "Italiano"), new("pl", "Polski"), new("tr", "Türkçe"),
+    };
+
+    private static readonly Dictionary<string, WordList?> Lists = new();
+    private static volatile WordList? _current;
+
+    /// <summary>The language words are shown in, such as "de".</summary>
+    public static string Language => _current?.Language ?? "en";
+
+    public static bool Known(string? language) => language is not null && Languages.Any(l => l.Key == language);
+
+    /// <summary>The one to use: what the parent chose, or else the language of Windows, or else English.</summary>
+    public static string Choose(string? chosen, CultureInfo windows) =>
+        Known(chosen) ? chosen! : Known(windows.TwoLetterISOLanguageName) ? windows.TwoLetterISOLanguageName : "en";
+
+    /// <summary>Shows words in this language from now on. True if that is a change.</summary>
+    public static bool Use(string language)
+    {
+        var changed = Language != language;
+        _current = Get(language);
+        return changed;
+    }
+
+    /// <summary>
+    /// Dates are written in English too until they are shown, whatever the language of Windows. Called once, when a program starts.
+    /// </summary>
+    public static void WriteEnglish() => CultureInfo.CurrentCulture = CultureInfo.DefaultThreadCurrentCulture = CultureOf("en");
+
+    public static CultureInfo CultureOf(string language) => CultureInfo.GetCultureInfo(language switch { "en" => "en-GB", "de" => "de-DE", "es" => "es-ES", "fr" => "fr-FR", "it" => "it-IT", "pl" => "pl-PL", "tr" => "tr-TR", _ => "en-GB" });
+
+    public static string Tr(string? text) => text is null ? "" : _current is { } words ? words.Find(text) : WithoutNote(text);
+
+    /// <summary>A text in a chosen language, for a phone that isn't in the language of this PC.</summary>
+    public static string In(string? language, string text) => Get(language) is { } words ? words.Find(text) : WithoutNote(text);
+
+    /// <summary>
+    /// For something a person wrote or looked for, such as homework or a search, so that it is never taken for one of FocusCollie's
+    /// own words. It gets a mark that isn't seen, which no words of ours have.
+    /// </summary>
+    public static string Theirs(string text) => text.Length == 0 || text[text.Length - 1] == Mark ? text : text + Mark;
+    private const char Mark = '\u200B';
+
+    /// <summary>A language may need to say one English word differently in two places. The note says which, and is never shown: "Done||button".</summary>
+    internal static string WithoutNote(string text) => text.IndexOf("||", StringComparison.Ordinal) is var at && at < 0 ? text : text.Substring(0, at);
+
+    internal static WordList? Get(string? language)
+    {
+        if (language is null or "en" || !Known(language)) return null;
+        lock (Lists)
+        {
+            if (Lists.TryGetValue(language, out var list)) return list;
+            try
+            {
+                using var stream = typeof(Words).Assembly.GetManifestResourceStream($"words.{language}.txt");
+                if (stream is not null)
+                {
+                    using var reader = new StreamReader(stream, Encoding.UTF8);
+                    list = new WordList(language, Read(reader.ReadToEnd()));
+                }
+            }
+            catch (Exception ex) when (ex is IOException or FormatException or ArgumentException)
+            {
+                // A damaged file: English then.
+            }
+            return Lists[language] = list;
+        }
+    }
+
+    /// <summary>A file of words: the English on one line, and under it the same in the other language after "= ". "\n" is a new line, and "#" starts a remark.</summary>
+    internal static Dictionary<string, string> Read(string file)
+    {
+        var words = new Dictionary<string, string>(StringComparer.Ordinal);
+        string? english = null;
+        foreach (var raw in file.Split('\n'))
+        {
+            var line = raw.TrimEnd('\r', ' ');
+            if (line.Length == 0 || line[0] == '#') continue;
+            if (line.StartsWith("= ", StringComparison.Ordinal))
+            {
+                if (english is null) throw new FormatException("Words without their English: " + line);
+                words.Add(english, line.Substring(2).Replace("\\n", "\n"));
+                english = null;
+            }
+            else if (english is not null) throw new FormatException("No words for: " + english);
+            else english = line.Replace("\\n", "\n");
+        }
+        return english is null ? words : throw new FormatException("No words for: " + english);
+    }
+}
+
+/// <summary>One language's words.</summary>
+public sealed class WordList
+{
+    private const int MostKept = 4000;
+    private readonly Dictionary<string, string> _words;
+    private readonly List<Sentence> _sentences;
+    private readonly Dictionary<string, string> _found = new(StringComparer.Ordinal);
+
+    /// <summary>A text with values in it, to recognise what was made from it.</summary>
+    private sealed class Sentence
+    {
+        public string Key = "";
+        public string Words = "";
+        /// <summary>Its longest part without a value. A text that doesn't have that can't be this one, which is quick to see.</summary>
+        public string Part = "";
+        public int Letters;
+        public int[] Order = Array.Empty<int>();
+        public Regex? Whole;
+    }
+
+    public string Language { get; }
+
+    internal WordList(string language, Dictionary<string, string> words)
+    {
+        Language = language;
+        _words = words;
+        _sentences = words.Where(w => Value.IsMatch(w.Key)).Select(w =>
+        {
+            var english = FocusGuard.Core.Words.WithoutNote(w.Key);
+            var parts = Value.Split(english);
+            return new Sentence
+            {
+                Key = english, Words = w.Value, Part = parts.OrderByDescending(p => p.Length).First(), Letters = parts.Sum(p => p.Count(char.IsLetter)),
+                Order = Value.Matches(english).Cast<Match>().Select(m => int.Parse(m.Value.Trim('{', '}'), CultureInfo.InvariantCulture)).ToArray(),
+            };
+        }).Where(s => s.Letters > 0).OrderByDescending(s => s.Letters).ThenByDescending(s => s.Key.Length).ToList();
+    }
+
+    private static readonly Regex Value = new(@"\{\d\}", RegexOptions.CultureInvariant);
+    private static readonly Regex Choice = new(@"\{(\d)((?:\?|\|)[^{}]*)?\}", RegexOptions.CultureInvariant);
+
+    /// <summary>The words for a text. Spaces at either end are kept and aren't in the files.</summary>
+    private string? Lookup(string text)
+    {
+        if (_words.TryGetValue(text, out var words)) return words;
+        var middle = text.Trim(' ', '\n');
+        if (middle.Length == 0 || middle.Length == text.Length || !_words.TryGetValue(middle, out words)) return null;
+        var start = text.IndexOf(middle, StringComparison.Ordinal);
+        return text.Substring(0, start) + words + text.Substring(start + middle.Length);
+    }
+
+    public string Find(string text)
+    {
+        if (text.Length == 0) return text;
+        lock (_found)
+        {
+            if (_found.TryGetValue(text, out var known)) return known;
+            if (_found.Count > MostKept) _found.Clear();
+        }
+        var words = Work(text, 0) ?? FocusGuard.Core.Words.WithoutNote(text);
+        lock (_found) _found[text] = words;
+        return words;
+    }
+
+    /// <summary>The text in this language, or null if it isn't one of FocusCollie's.</summary>
+    private string? Work(string text, int depth)
+    {
+        if (text.Length > 0 && text[text.Length - 1] == '\u200B') return null; // Words.Theirs
+        if (Lookup(text) is { } words) return words;
+        if (depth > 4 || text.Length > 4000 || !HasLetter(text)) return null;
+        if (Dates(text) is { } date) return date;
+        if (Times.IsMatch(text)) return InTimes.Replace(text, m => m.Value == "midnight" ? Lookup(m.Value) ?? m.Value : Dates(m.Value) ?? m.Value);
+        if (Pieces(text, " · ", depth, all: false) is { } pieces) return pieces;
+        // One sentence first, then several, each by itself, then one with a full stop inside a value, such as a name.
+        if (Made(text, depth, across: false) is { } one) return one;
+        var several = Several(text, depth, Ends, all: false, out var found);
+        if (several is not null && found) return several;
+        // A sentence can start with a small letter, when it starts with a name such as "youtube.com".
+        return Several(text, depth, AnyEnds, all: true, out _) ?? several ?? Made(text, depth, across: true) ?? Pieces(text, ", ", depth, all: depth == 0)
+            ?? (char.IsUpper(text[0]) && text.IndexOf(' ') > 0 ? Capital(text, depth) : null);
+    }
+
+    /// <summary>Some texts are made in small letters and then get a capital: "Homework times and holidays".</summary>
+    private string? Capital(string text, int depth) =>
+        Work(char.ToLowerInvariant(text[0]) + text.Substring(1), depth) is { Length: > 0 } words ? char.ToUpper(words[0], FocusGuard.Core.Words.CultureOf(Language)) + words.Substring(1) : null;
+
+    private const string AnyDay = "(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat)";
+    /// <summary>Such as "Mon–Fri 16:00–19:30" or "Sat, Sun 09:00–midnight".</summary>
+    private static readonly Regex Times = new($@"^(?:{AnyDay}(?:–|, |$| ))*(?:\d\d:\d\d–(?:\d\d:\d\d|midnight))?$", RegexOptions.CultureInvariant);
+    private static readonly Regex InTimes = new($"{AnyDay}|midnight", RegexOptions.CultureInvariant);
+
+    /// <summary>A row of short texts, or a list of names and days. <paramref name="all"/>: every one of them must be known.</summary>
+    private string? Pieces(string text, string between, int depth, bool all)
+    {
+        if (text.IndexOf(between, StringComparison.Ordinal) < 0 || Ends.IsMatch(text)) return null;
+        var end = between != ", " && text[text.Length - 1] == '.' ? "." : "";
+        var parts = text.Substring(0, text.Length - end.Length).Split(new[] { between }, StringSplitOptions.None);
+        var words = parts.Select(p => p.Length == 0 ? p : Work(p, depth + 1)).ToList();
+        return words.All(w => string.IsNullOrEmpty(w)) || (all && words.Any(w => w is null)) ? null : string.Join(between, words.Select((w, i) => w ?? parts[i])) + end;
+    }
+
+    private static bool HasLetter(string text)
+    {
+        foreach (var c in text) if (char.IsLetter(c)) return true;
+        return false;
+    }
+
+    private string? Made(string text, int depth, bool across)
+    {
+        foreach (var sentence in _sentences)
+        {
+            if (text.IndexOf(sentence.Part, StringComparison.Ordinal) < 0) continue;
+            sentence.Whole ??= new Regex("^" + string.Concat(Value.Split(sentence.Key).Select((p, i) => i == 0 ? Regex.Escape(p) : "(.+?)" + Regex.Escape(p))) + "$",
+                RegexOptions.Singleline | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+            Match match;
+            try { match = sentence.Whole.Match(text); }
+            catch (RegexMatchTimeoutException) { continue; }
+            if (!match.Success) continue;
+            var got = match.Groups.Cast<System.Text.RegularExpressions.Group>().Skip(1).Select(g => g.Value).ToList();
+            if (!across && got.Any(g => Ends.IsMatch(g))) continue;
+            // A name by itself, such as "Command and Conquer", isn't a list.
+            if (depth == 0 && sentence.Key == "{0} and {1}" && got.Any(g => Work(g, 1) is null)) continue;
+            var (values, words) = (new List<string>(), sentence.Words);
+            for (var i = 0; i < got.Count; i++)
+            {
+                while (values.Count <= sentence.Order[i]) values.Add("");
+                values[sentence.Order[i]] = Work(got[i], depth + 1) ?? got[i];
+                if (Day.IsMatch(got[i])) words = WithoutHour(words, sentence.Order[i], got[i] == "midnight");
+            }
+            return Fill(words, values, Language);
+        }
+        return null;
+    }
+
+    private static readonly Regex Day = new(@"^(midnight$|tomorrow|today|yesterday|(Sun|Mon|Tue|Wed|Thu|Fri|Sat)[a-z]*\b|\d{1,2} [A-Z][a-z]{2})", RegexOptions.CultureInvariant);
+
+    /// <summary>The words are for an hour, "a las {0}", but the value is a day: "mañana 16:00". Then the words for an hour are left out.</summary>
+    private string WithoutHour(string words, int value, bool midnight)
+    {
+        var at = "{" + value.ToString(CultureInfo.InvariantCulture) + "}";
+        return Language switch
+        {
+            "es" => midnight ? words.Replace("las " + at, at) : words.Replace(" a las " + at, " " + at).Replace("las " + at, at),
+            "it" => words.Replace("dalle " + at, "da " + at).Replace("fino alle " + at, "fino a " + at).Replace("alle " + at, midnight ? "a " + at : at),
+            "fr" when !midnight => words.Replace(" à " + at, " " + at),
+            "de" when !midnight => words.Replace(" um " + at, " " + at),
+            "pl" when !midnight => words.Replace(" o " + at, " " + at),
+            _ => words,
+        };
+    }
+
+    /// <summary>Where a sentence ends and another starts.</summary>
+    private static readonly Regex Ends = new(@"(?<=[.!?…”])(\s+)(?=[\p{Lu}“\d])|(\n+)", RegexOptions.CultureInvariant);
+
+    private static readonly Regex AnyEnds = new(@"(?<=[.!?…”])(\s+)(?=\S)|(\n+)", RegexOptions.CultureInvariant);
+
+    private string? Several(string text, int depth, Regex ends, bool all, out bool found)
+    {
+        var (made, any, every, from) = (new StringBuilder(), false, true, 0);
+        found = false;
+        foreach (Match end in ends.Matches(text))
+        {
+            // Two or more sentences can be one entry, which is then used before its parts.
+            Add(text.Substring(from, end.Index - from));
+            made.Append(end.Value);
+            from = end.Index + end.Length;
+        }
+        if (from == 0) return null;
+        Add(text.Substring(from));
+        found = every;
+        return any && (every || !all) ? made.ToString() : null;
+
+        void Add(string part)
+        {
+            var words = part.Length == 0 ? null : Work(part, depth + 1);
+            any |= words is not null;
+            every &= words is not null || part.Length == 0;
+            made.Append(words ?? part);
+        }
+    }
+
+    private static readonly string[] EnglishDays = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
+    private static readonly string[] EnglishMonths = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" };
+    private static readonly string[] EnglishShortMonths = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sept?", "Oct", "Nov", "Dec" };
+    private static readonly Regex Date = new(
+        @"^(?:(?<day>" + string.Join("|", EnglishDays) + @")|(?<ddd>Sun|Mon|Tue|Wed|Thu|Fri|Sat))?(?<c>,)?\s?(?:(?<d>\d{1,2}) (?:(?<month>" + string.Join("|", EnglishMonths) + @")|(?<mmm>" + string.Join("|", EnglishShortMonths) +
+        @")))?(?<y> \d{4})?(?<t>,? ?\d\d:\d\d(?::\d\d)?)?$", RegexOptions.CultureInvariant);
+
+    /// <summary>A day or a date that was written in English, such as "Friday 3 January" or "Fri 16:00".</summary>
+    private string? Dates(string text)
+    {
+        if (text.Length > 40 || Date.Match(text) is not { Success: true } m || !(m.Groups["day"].Success || m.Groups["ddd"].Success || m.Groups["d"].Success)) return null;
+        var names = FocusGuard.Core.Words.CultureOf(Language).DateTimeFormat;
+        var day = m.Groups["day"].Success ? names.DayNames[Array.IndexOf(EnglishDays, m.Groups["day"].Value)]
+            : m.Groups["ddd"].Success ? names.AbbreviatedDayNames[Array.FindIndex(EnglishDays, d => d.StartsWith(m.Groups["ddd"].Value, StringComparison.Ordinal))] : "";
+        var date = "";
+        if (m.Groups["d"].Success)
+        {
+            var month = m.Groups["month"].Success ? names.MonthGenitiveNames[Array.IndexOf(EnglishMonths, m.Groups["month"].Value)]
+                : names.AbbreviatedMonthGenitiveNames[Array.FindIndex(EnglishShortMonths, s => s.StartsWith(m.Groups["mmm"].Value.Substring(0, 3), StringComparison.Ordinal))];
+            date = m.Groups["d"].Value + Language switch { "de" => ". ", "es" when m.Groups["month"].Success => " de ", _ => " " } + month;
+        }
+        var comma = day.Length > 0 && date.Length > 0 && Language is "de" or "es" or "pl" && day.Length > 0 && date.Length > 0 ? ", " : day.Length > 0 && date.Length > 0 ? " " : "";
+        date += m.Groups["y"].Value;
+        var time = m.Groups["t"].Value is { Length: > 0 } t && !char.IsPunctuation(t[0]) ? " " + t.TrimStart() : m.Groups["t"].Value;
+        return (Language == "tr" ? date + comma + day : day + comma + date) + time;
+    }
+
+    /// <summary>
+    /// Puts the values in. "{0?app|apps}" chooses by the number in {0}: one and more, or in Polish one, 2 to 4 and 5 or more.
+    /// </summary>
+    internal static string Fill(string words, IReadOnlyList<string> values, string language) => Choice.Replace(words, m =>
+    {
+        var at = m.Groups[1].Value[0] - '0';
+        if (at >= values.Count) return "";
+        if (!m.Groups[2].Success) return values[at];
+        var forms = m.Groups[2].Value.Substring(1).Split('|');
+        var number = Regex.Match(values[at], @"\d+") is { Success: true } n && long.TryParse(n.Value, out var count) ? count : 2;
+        var form = number == 1 ? 0 : language == "pl" && !(number % 10 is >= 2 and <= 4 && number % 100 is not (>= 12 and <= 14)) ? 2 : 1;
+        return forms[Math.Min(form, forms.Length - 1)];
+    });
+}

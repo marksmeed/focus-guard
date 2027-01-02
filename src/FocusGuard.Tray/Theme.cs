@@ -337,7 +337,7 @@ internal sealed class FlatButton : Button
 }
 
 /// <summary>An on/off switch drawn in the accent colour.</summary>
-internal sealed class ToggleSwitch : Control
+internal sealed class ToggleSwitch : DrawnControl
 {
     private bool _checked;
 
@@ -388,7 +388,7 @@ internal sealed class ToggleSwitch : Control
 }
 
 /// <summary>A row of joined buttons where one is selected, e.g. 15m | 30m | 1h.</summary>
-internal sealed class Segmented : Control
+internal sealed class Segmented : DrawnControl
 {
     private readonly List<(string Label, object Value)> _items = new();
     private int _selected;
@@ -501,7 +501,7 @@ internal sealed class Segmented : Control
 }
 
 /// <summary>A round tinted circle with an icon glyph, used in the status card and pop-ups.</summary>
-internal sealed class GlyphBadge : Control
+internal sealed class GlyphBadge : DrawnControl
 {
     /// <param name="size">At 100% display scaling.</param>
     public GlyphBadge(int size = 48)
@@ -633,7 +633,7 @@ internal static class AppIcons
 }
 
 /// <summary>A rounded search box with a magnifier icon and a teal border while typing.</summary>
-internal sealed class SearchBox : Control
+internal sealed class SearchBox : DrawnControl
 {
     public readonly TextBox Box = new() { BorderStyle = BorderStyle.None, Font = Theme.Body, PlaceholderText = "Search apps", BackColor = Color.White };
 
@@ -673,7 +673,7 @@ internal sealed class SearchBox : Control
 /// A text box in the app's style: white, with a soft rounded border like the cards and buttons, turning teal while typing,
 /// and some room round the text. The TextBox inside is the one the page already uses; only where it is added changes.
 /// </summary>
-internal sealed class FieldFrame : Control
+internal sealed class FieldFrame : DrawnControl
 {
     public readonly TextBox Box;
 
@@ -736,7 +736,7 @@ internal static class EmptyState
 }
 
 /// <summary>A control that fills its parent with an <see cref="EmptyState"/>.</summary>
-internal sealed class EmptyStatePanel : Control
+internal sealed class EmptyStatePanel : DrawnControl
 {
     private readonly string _glyph, _title, _text;
 

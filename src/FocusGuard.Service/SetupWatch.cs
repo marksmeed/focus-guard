@@ -7,7 +7,7 @@ using QRCoder;
 namespace FocusGuard.Service;
 
 /// <summary>
-/// watch-setup [--phone --pin -]: what the last pages of Setup show, from the service that was just started. Setup is one small
+/// watch-setup [--language de] [--phone --pin -]: what the last pages of Setup show, from the service that was just started. Setup is one small
 /// program without the parts to talk to the service or draw a QR code, so it starts this and reads a line at a time:
 ///   code TAB until TAB rows of 0 and 1 with / between them     a code for connecting a phone (with --phone)
 ///   problem TAB text                                           there is no code, and why
@@ -22,6 +22,7 @@ internal static class SetupWatch
     public static int Run(string[] args)
     {
         Console.OutputEncoding = new UTF8Encoding(false);
+        Words.Use(Array.IndexOf(args, "--language") is var l and >= 0 && l + 1 < args.Length ? args[l + 1] : "en");
         var phone = args.Contains("--phone");
         var pin = phone && Array.IndexOf(args, "--pin") is var i and >= 0 && i + 1 < args.Length && args[i + 1] == "-" ? CliCommands.ReadSecret() : null;
         if (phone && pin is null)
@@ -51,7 +52,7 @@ internal static class SetupWatch
             {
                 phones ??= status.Phones.Select(p => p.Id).ToHashSet();
                 foreach (var added in status.Phones.Where(p => phones.Add(p.Id))) { Say("phone", added.Name); codeUntil = null; }
-                var lines = string.Join("\n", FirstLook.For(status, DateTimeOffset.Now, TimeZoneInfo.Local).Select(l => Line("line", l.Kind, l.Title, l.Text)).Append("end"));
+                var lines = string.Join("\n", FirstLook.For(status, DateTimeOffset.Now, TimeZoneInfo.Local).Select(l => Line("line", l.Kind, Words.Tr(l.Title), Words.Tr(l.Text))).Append("end"));
                 if (lines != last) Console.WriteLine(last = lines);
                 if (phone)
                 {
@@ -66,23 +67,25 @@ internal static class SetupWatch
                     else if (!MayBeStarting() || response?.Error?.Contains("still starting", StringComparison.Ordinal) == false)
                     {
                         phone = false;
-                        Say("problem", response?.Error ?? "FocusCollie didn’t answer. You can connect a phone later, in the Parent panel.");
+                        Problem(response?.Error ?? "FocusCollie didn’t answer. You can connect a phone later, in the Parent panel.");
                     }
                 }
                 if (codeUntil < DateTimeOffset.Now)
                 {
                     codeUntil = null;
-                    Say("problem", "The code ran out. Press New code for another.");
+                    Problem("The code ran out. Press New code for another.");
                 }
             }
             else if (phone && !MayBeStarting())
             {
                 phone = false;
-                Say("problem", "FocusCollie didn’t answer. You can connect a phone later, in the Parent panel.");
+                Problem("FocusCollie didn’t answer. You can connect a phone later, in the Parent panel.");
             }
             await Task.Delay(TimeSpan.FromSeconds(2), ct);
         }
     }
+
+    private static void Problem(string why) => Say("problem", Words.Tr(why));
 
     private static void Say(params string[] parts) => Console.WriteLine(Line(parts));
 

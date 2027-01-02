@@ -113,7 +113,7 @@ internal sealed class UninstallList : Panel
         }
     }
 
-    private sealed class Row : Control
+    private sealed class Row : DrawnControl
     {
         private const TextFormatFlags Wrapped = TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix;
         private readonly UninstallOffer _offer;
@@ -180,9 +180,9 @@ internal sealed class UninstallDialog : StyledDialog
     {
         StartPosition = FormStartPosition.CenterParent;
         // What will go is what Windows lists, so its name is always there when ours is another.
-        var from = offer.Program.Publisher is { Length: > 0 } maker ? $"rom {maker}" : null;
-        if (offer.Program.Package is null && !offer.Program.Name.Equals(offer.Name, StringComparison.CurrentCultureIgnoreCase)) Say($"Windows lists it as “{offer.Program.Name}”{(from is null ? "" : ", f" + from)}.", Theme.Hint, Theme.TextSecondary);
-        else if (from is not null) Say("F" + from, Theme.Hint, Theme.TextSecondary);
+        var from = offer.Program.Publisher is { Length: > 0 } maker ? maker : null;
+        if (offer.Program.Package is null && !offer.Program.Name.Equals(offer.Name, StringComparison.CurrentCultureIgnoreCase)) Say($"Windows lists it as “{offer.Program.Name}”{(from is null ? "" : $", from {from}")}.", Theme.Hint, Theme.TextSecondary);
+        else if (from is not null) Say($"From {from}", Theme.Hint, Theme.TextSecondary);
         if (offer.Game)
         {
             var warning = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, BackColor = Theme.WarnBg, Padding = PxPad(12, 10, 12, 10), Margin = PxPad(0, 2, 0, 10), MinimumSize = PxSize(Wide - 48, 0) };

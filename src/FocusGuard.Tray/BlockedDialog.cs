@@ -405,7 +405,7 @@ internal sealed class BlockedDialog : ChromeForm
 }
 
 /// <summary>A thin amber bar that shrinks as the close time gets nearer.</summary>
-internal sealed class CountdownBar : Control
+internal sealed class CountdownBar : DrawnControl
 {
     private double _fraction = 1;
 

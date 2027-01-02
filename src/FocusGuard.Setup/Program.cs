@@ -23,6 +23,8 @@ internal static class Program
             return;
         }
 
+        Core.Words.Use(Core.Words.Choose(null, System.Globalization.CultureInfo.CurrentUICulture));
+        Core.Words.WriteEnglish();
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         Application.Run(new SetupForm());

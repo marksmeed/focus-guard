@@ -1,0 +1,533 @@
+# FocusCollie in tr. English first, then the same after "= ". How it works: docs/languages.md.
+
+# Installer.cs
+Copying FocusCollie into Program Files…
+= FocusCollie program klasörüne kopyalanıyor…
+FocusCollie didn’t install, because another program stopped {0} from being replaced.
+= FocusCollie yüklenmedi, çünkü başka bir program {0} dosyasının değiştirilmesini engelledi.
+Keeping your settings from before.
+= Önceki ayarlarınız korunuyor.
+Creating the settings folder…
+= Ayarlar klasörü oluşturuluyor…
+Could not save the settings.
+= Ayarlar kaydedilemedi.
+Creating the two FocusCollie services…
+= İki FocusCollie hizmeti oluşturuluyor…
+Note: maintenance mode ends by itself within 30 minutes.
+= Not: bakım modu 30 dakika içinde kendiliğinden biter.
+Starting the tray icon for every user at sign-in…
+= Saatin yanındaki simge herkes için oturum açılışında başlatılıyor…
+Done.
+= Bitti.
+This Setup doesn't contain FocusCollie.
+= Bu kurulumun içinde FocusCollie yok.
+Download it again.
+= Yeniden indirin.
+Asking FocusCollie to pause for the update…
+= Güncelleme için FocusCollie duraklatılıyor…
+FocusCollie refused.
+= FocusCollie reddetti.
+Stopping FocusCollie…
+= FocusCollie durduruluyor…
+Copying the new version…
+= Yeni sürüm kopyalanıyor…
+Putting the old version back…
+= Eski sürüm geri konuyor…
+The update didn’t install, and Windows wouldn’t let the old version be put back.
+= Güncelleme yüklenmedi ve Windows eski sürümün geri konmasına izin vermedi.
+FocusCollie does that itself within 25 minutes; nothing is blocked until then.
+= FocusCollie bunu 25 dakika içinde kendisi yapar; o zamana kadar hiçbir şey engelli değildir.
+Starting FocusCollie again…
+= FocusCollie yeniden başlatılıyor…
+Note: FocusCollie didn't start ({0}).
+= Not: FocusCollie başlamadı ({0}).
+Note: maintenance mode ends by itself within 15 minutes.
+= Not: bakım modu 15 dakika içinde kendiliğinden biter.
+The update didn’t install, because another program stopped {0} from being replaced.
+= Güncelleme yüklenmedi, çünkü başka bir program {0} dosyasının değiştirilmesini engelledi.
+The version you had is still there.
+= Önceki sürümünüz hâlâ duruyor.
+The update didn’t install: {0}
+= Güncelleme yüklenmedi: {0}
+Your settings and apps list are unchanged.
+= Ayarlarınız ve uygulama listeniz değişmedi.
+{0} can do this: check its rules for FocusCollie, restart the PC, and run Setup again.
+= Bunu {0} yapıyor olabilir: FocusCollie için kurallarına bakın, bilgisayarı yeniden başlatın ve kurulumu tekrar çalıştırın.
+Security software can do this: check its rules for FocusCollie, restart the PC, and run Setup again.
+= Bunu bir güvenlik yazılımı yapıyor olabilir: FocusCollie için kurallarına bakın, bilgisayarı yeniden başlatın ve kurulumu tekrar çalıştırın.
+Note: Setup may not end what hangs ({0}).
+= Not: kurulum, takılanı kapatamayabilir ({0}).
+Note: {0} was still running, so Setup ended it.
+= Not: {0} hâlâ çalışıyordu, kurulum onu kapattı.
+Note: {0} is still running, and Setup couldn't end it ({1}).
+= Not: {0} hâlâ çalışıyor ve kurulum onu kapatamadı ({1}).
+FocusCollie is installing an update itself.
+= FocusCollie şu anda kendisi bir güncelleme yüklüyor.
+Waiting for it to finish…
+= Bitmesi bekleniyor…
+FocusCollie is still installing an update itself.
+= FocusCollie hâlâ kendisi bir güncelleme yüklüyor.
+Restart the PC, wait 10 minutes, and run Setup again if it is still needed.
+= Bilgisayarı yeniden başlatın, 10 dakika bekleyin ve hâlâ gerekiyorsa kurulumu tekrar çalıştırın.
+FocusCollie didn’t answer when Setup asked it to pause, so nothing was changed.
+= Kurulum duraklamasını istediğinde FocusCollie yanıt vermedi, bu yüzden hiçbir şey değiştirilmedi.
+Restart the PC and run Setup again.
+= Bilgisayarı yeniden başlatıp kurulumu tekrar çalıştırın.
+FocusCollie paused but couldn’t get ready for the update.
+= FocusCollie duraklatıldı ama güncellemeye hazırlanamadı.
+Setup is doing that…
+= Bunu kurulum yapıyor…
+FocusCollie Setup
+= FocusCollie Kurulumu
+Windows didn’t allow it.
+= Windows buna izin vermedi.
+FocusCollie couldn’t get ready for the update, so nothing was changed.
+= FocusCollie güncellemeye hazırlanamadı, bu yüzden hiçbir şey değiştirilmedi.
+FocusCollie isn’t answering.
+= FocusCollie yanıt vermiyor.
+Starting it again, which can take a few minutes…
+= Yeniden başlatılıyor, birkaç dakika sürebilir…
+FocusCollie isn’t answering and couldn’t be started.
+= FocusCollie yanıt vermiyor ve başlatılamadı.
+Making your child’s account an administrator again…
+= Çocuğunuzun hesabı yeniden yönetici yapılıyor…
+{0} Nothing was removed.
+= {0} Hiçbir şey kaldırılmadı.
+FocusCollie couldn’t change the accounts.
+= FocusCollie hesapları değiştiremedi.
+Nothing was removed.
+= Hiçbir şey kaldırılmadı.
+Asking FocusCollie to pause so it can be removed…
+= Kaldırılabilmesi için FocusCollie duraklatılıyor…
+FocusCollie couldn’t pause, so nothing was removed.
+= FocusCollie duraklatılamadı, bu yüzden hiçbir şey kaldırılmadı.
+Run this Setup again and choose Update, then remove FocusCollie.
+= Bu kurulumu yeniden çalıştırıp “Güncelle”yi seçin, sonra FocusCollie’yi kaldırın.
+Stopping and removing the services…
+= Hizmetler durdurulup kaldırılıyor…
+Deleting the program files…
+= Program dosyaları siliniyor…
+Deleting your settings and apps list…
+= Ayarlarınız ve uygulama listeniz siliniyor…
+FocusCollie has stopped, but couldn't be deleted from {0}.
+= FocusCollie durdu, ama şuradan silinemedi: {0}.
+FocusCollie has been removed, but Windows wouldn't delete a copy of its settings.
+= FocusCollie kaldırıldı, ama Windows ayarlarının bir kopyasını silmedi.
+FocusCollie has been removed.
+= FocusCollie kaldırıldı.
+Your settings were kept.
+= Ayarlarınız saklandı.
+Homework
+= Ödev
+Note: couldn't copy the uninstaller ({0}).
+= Not: kaldırma programı kopyalanamadı ({0}).
+Note: couldn't add FocusCollie to the Apps list ({0}).
+= Not: FocusCollie uygulama listesine eklenemedi ({0}).
+No reply from FocusCollie.
+= FocusCollie’den yanıt yok.
+The FocusCollie service isn't answering.
+= FocusCollie hizmeti yanıt vermiyor.
+{0} {1} failed (exit {2}).
+= {0} {1} başarısız oldu (kod {2}).
+
+# SetupForm.cs
+Everyone
+= Herkes
+Back
+= Geri
+Next
+= İleri
+Cancel
+= Vazgeç
+Update
+= Güncelle
+To version {0}, keeping settings
+= {0} sürümüne, ayarlar korunarak
+Make my child’s Windows account an administrator again
+= Çocuğumun Windows hesabını yeniden yönetici yap
+Remove FocusCollie
+= FocusCollie’yi kaldır
+Take it off this PC
+= Bu bilgisayardan kaldır
+Keep my settings and apps list, in case I install it again
+= Yeniden yüklersem diye ayarlarımı ve uygulama listemi sakla
+Learn about this PC first (recommended)
+= Önce bu bilgisayarı tanı (önerilir)
+Only closes what you block or give times
+= Yalnızca engellediklerinizi ya da saat verdiklerinizi kapatır
+Skip learning and start blocking now
+= Tanımayı atla ve engellemeye şimdi başla
+Closes programs you haven’t allowed
+= İzin vermediğiniz programları kapatır
+Yes, send names
+= Evet, adları gönder
+So we can answer quickly
+= Hızlı yanıt verebilmemiz için
+No, send nothing
+= Hayır, hiçbir şey gönderme
+You can change this later
+= Bunu sonra değiştirebilirsiniz
+Yes, look them up
+= Evet, araştır
+Bad ones close
+= Kötü olanlar kapanır
+No, thank you
+= Hayır, teşekkürler
+Stop anyone turning FocusCollie off, even administrators
+= Yöneticiler bile olsa kimsenin FocusCollie’yi kapatmasına izin verme
+Show the code
+= Kodu göster
+Close
+= Kapat
+Minimise
+= Simge durumuna küçült
+Welcome
+= Hoş geldiniz
+Child's account
+= Çocuğun hesabı
+Parent PIN
+= Ebeveyn PIN’i
+Learning
+= Tanıma
+Unknown programs
+= Bilinmeyen programlar
+Unknown websites
+= Bilinmeyen siteler
+Ready
+= Hazır
+Installing
+= Yükleme
+Your phone
+= Telefonunuz
+Done
+= Bitti
+Choose
+= Seçim
+Removing
+= Kaldırma
+Updating
+= Güncelleme
+FocusCollie is already on this PC
+= FocusCollie zaten bu bilgisayarda
+Choose what you'd like to do.
+= Ne yapmak istediğinizi seçin.
+Welcome back to FocusCollie
+= FocusCollie’ye yeniden hoş geldiniz
+Your settings and apps list from before are still on this PC.
+= Önceki ayarlarınız ve uygulama listeniz hâlâ bu bilgisayarda.
+Setup will put FocusCollie back and keep them.
+= Kurulum FocusCollie’yi geri koyacak ve onları koruyacak.
+You'll need the parent PIN you used before.
+= Daha önce kullandığınız ebeveyn PIN’i gerekecek.
+Set up FocusCollie on this PC
+= FocusCollie’yi bu bilgisayara kurun
+FocusCollie limits which apps your child can use, and when.
+= FocusCollie, çocuğunuzun hangi uygulamaları ne zaman kullanabileceğini sınırlar.
+You choose which apps are always allowed, allowed at set times, or blocked.
+= Hangi uygulamaların her zaman izinli, belirli saatlerde izinli ya da engelli olacağını siz seçersiniz.
+It can learn about this PC first, so nothing you need is closed by mistake.
+= Size gereken bir şey yanlışlıkla kapanmasın diye önce bu bilgisayarı tanıyabilir.
+Whose account should FocusCollie look after?
+= FocusCollie kimin hesabına göz kulak olsun?
+Pick the account your child signs in with.
+= Çocuğunuzun oturum açtığı hesabı seçin.
+Other accounts, like yours, aren't limited.
+= Sizinki gibi diğer hesaplar sınırlanmaz.
+Type a user name instead
+= Bunun yerine kullanıcı adı yazın
+Choose a parent PIN
+= Bir ebeveyn PIN’i seçin
+PIN (4 to 12 digits)
+= PIN (4 ile 12 rakam)
+Type it again
+= Yeniden yazın
+You'll need this to open the Parent panel or allow extra time.
+= Ebeveyn panelini açmak ya da ek süreye izin vermek için gerekecek.
+Your email, in case you forget the PIN
+= PIN’i unutursanız diye e-postanız
+Kept only on this PC.
+= Yalnızca bu bilgisayarda tutulur.
+If you forget the PIN, FocusCollie can email you a one-time code.
+= PIN’i unutursanız FocusCollie size e-postayla tek kullanımlık kod gönderebilir.
+Enter your parent PIN
+= Ebeveyn PIN’inizi yazın
+Type the parent PIN you used before.
+= Daha önce kullandığınız ebeveyn PIN’ini yazın.
+Install
+= Yükle
+Remove
+= Kaldır
+How should FocusCollie start?
+= FocusCollie nasıl başlasın?
+FocusCollie spends up to 7 days learning about this PC, and tells you sooner if it has checked every app.
+= FocusCollie en çok 7 gün bu bilgisayarı tanır, her uygulamayı kontrol ederse size daha erken haber verir.
+Games, video and social apps it recognises open only at their set times, which you can change, and browsers such as Firefox and Opera are closed until you allow them.
+= Tanıdığı oyunlar, video ve sosyal uygulamalar yalnızca değiştirebileceğiniz belirli saatlerinde açılır; Firefox ve Opera gibi tarayıcılar siz izin verene kadar kapalıdır.
+Nothing else is closed unless you block it.
+= Siz engellemedikçe başka hiçbir şey kapatılmaz.
+It then says what each program does and what to do with it.
+= Sonra her programın ne işe yaradığını ve ne yapılacağını söyler.
+FocusCollie checks what is running first.
+= FocusCollie önce neyin çalıştığını kontrol eder.
+Programs it doesn’t know stay open until you sort them.
+= Tanımadığı programlar siz ayırana kadar açık kalır.
+You can also end learning at any time in the Parent panel.
+= Tanımayı ebeveyn panelinden istediğiniz zaman da bitirebilirsiniz.
+Help identify unknown programs?
+= Bilinmeyen programları tanımaya yardım edilsin mi?
+This helps us tell you, and other parents, what they are.
+= Bu, onların ne olduğunu size ve diğer ebeveynlere söylememize yardım eder.
+For example:
+= Örneğin:
+What is sent about one program
+= Bir program hakkında neler gönderilir
+Sound Helper, Example Audio Ltd, version 2.1
+= Sound Helper, Example Audio Ltd, sürüm 2.1
+We also get facts that help us look it up: its product name and original file name, the kind of folder it is in, the maker’s folder names, the program that opens it, and the file’s fingerprint, which is usually the same on every PC.
+= Araştırmamıza yardımcı olan bilgiler de alırız: ürün adı ve özgün dosya adı, bulunduğu klasörün türü, üreticinin klasör adları, onu açan program ve genellikle her bilgisayarda aynı olan dosya parmak izi.
+This never includes websites, games, documents, account names, or anything that says whose PC it is.
+= Siteler, oyunlar, belgeler, hesap adları ya da bilgisayarın kime ait olduğunu söyleyen hiçbir şey buna dahil değildir.
+Names start going a few minutes after FocusCollie is installed.
+= Adlar FocusCollie yüklendikten birkaç dakika sonra gönderilmeye başlar.
+You can take names off the list, or stop, in the Parent panel.
+= Ebeveyn panelinden adları listeden çıkarabilir ya da bunu durdurabilirsiniz.
+Look up unknown websites?
+= Bilinmeyen siteler araştırılsın mı?
+Some websites are too new or too small to be on FocusCollie’s lists.
+= Bazı siteler FocusCollie’nin listelerinde olamayacak kadar yeni ya da küçük.
+If you say yes, FocusCollie sends the name of a website it doesn’t know, such as example.com, so it can be looked up.
+= Evet derseniz FocusCollie tanımadığı bir sitenin adını, örneğin example.com, araştırılabilmesi için gönderir.
+If it turns out to be porn, gambling or another kind you block, it closes by itself.
+= Porno, kumar ya da engellediğiniz başka bir tür çıkarsa kendiliğinden kapanır.
+Nothing is ever opened by itself.
+= Hiçbir şey asla kendiliğinden açılmaz.
+If it looks fine, you’re asked whether to allow it.
+= Sorun görünmüyorsa size izin verip vermeyeceğiniz sorulur.
+Only the website’s name is sent, never the page or what was searched for.
+= Yalnızca sitenin adı gönderilir; sayfa ya da ne arandığı asla gönderilmez.
+We are never told your child’s name or your PC’s name.
+= Çocuğunuzun adı ya da bilgisayarınızın adı bize asla söylenmez.
+You can read the list of names in Settings, and turn this off whenever you like.
+= Ad listesini Ayarlar’da okuyabilir, bunu istediğiniz zaman kapatabilirsiniz.
+Ready to install
+= Yüklemeye hazır
+Looks after
+= Göz kulak olduğu
+Everyone who signs in to this PC
+= Bu bilgisayarda oturum açan herkes
+Set.
+= Ayarlandı.
+A reset code would go to {0}
+= Sıfırlama kodu {0} adresine gider
+No email for a reset code
+= Sıfırlama kodu için e-posta yok
+Starts by
+= Başlangıç
+Blocking, after checking what is running
+= Neyin çalıştığını kontrol ettikten sonra engelleme
+Learning for up to 7 days
+= En çok 7 gün tanıma
+Names of unknown programs
+= Bilinmeyen programların adları
+Sent to us within minutes
+= Birkaç dakika içinde bize gönderilir
+Not sent
+= Gönderilmez
+Looked up by name
+= Adıyla araştırılır
+Not looked up
+= Araştırılmaz
+Recommended once you're happy with the settings, if your child's account is an administrator.
+= Çocuğunuzun hesabı yöneticiyse ayarlardan memnun kaldığınızda önerilir.
+Removing FocusCollie
+= FocusCollie kaldırılıyor
+Updating FocusCollie
+= FocusCollie güncelleniyor
+Installing FocusCollie
+= FocusCollie yükleniyor
+This takes a minute.
+= Bir dakika sürer.
+Please don't turn off the PC.
+= Lütfen bilgisayarı kapatmayın.
+Your phone is connected
+= Telefonunuz bağlı
+You can answer requests and give extra time from it, wherever you are.
+= Nerede olursanız olun onunla istekleri yanıtlayabilir ve ek süre verebilirsiniz.
+Turn on alerts in the app, so you hear when your child asks for more time.
+= Çocuğunuz ek süre istediğinde haberiniz olsun diye uygulamada bildirimleri açın.
+Connect your phone
+= Telefonunuzu bağlayın
+This page was left open for a while, so Setup no longer has your PIN.
+= Bu sayfa bir süre açık kaldı, bu yüzden kurulumda artık PIN’iniz yok.
+That stops anyone else connecting a phone here.
+= Böylece burada başka kimse telefon bağlayamaz.
+You can still connect yours in the Parent panel.
+= Sizinkini yine de ebeveyn panelinden bağlayabilirsiniz.
+Answer requests and give extra time, wherever you are.
+= Nerede olursanız olun istekleri yanıtlayın ve ek süre verin.
+Press Show the code, then point the phone’s camera at it.
+= “Kodu göster”e basın, sonra telefonun kamerasını ona doğrultun.
+Tap the focusguard.uk link.
+= focusguard.uk bağlantısına dokunun.
+Follow the steps on the phone.
+= Telefondaki adımları izleyin.
+It tells you when FocusCollie is ready to start blocking.
+= FocusCollie engellemeye hazır olduğunda size söyler.
+It works on iPhone and Android, and there is no account to make.
+= iPhone ve Android’de çalışır, hesap açmak gerekmez.
+You can also do this later, in the Parent panel.
+= Bunu daha sonra ebeveyn panelinden de yapabilirsiniz.
+Not now
+= Şimdi değil
+FocusCollie is installed
+= FocusCollie yüklendi
+FocusCollie is working
+= FocusCollie çalışıyor
+See it work
+= Nasıl çalıştığını gör
+Want to see what {0} will see?
+= {0} ne görecek, bakmak ister misiniz?
+Nothing is closed.
+= Hiçbir şey kapatılmaz.
+It’s only an example.
+= Bu yalnızca bir örnek.
+Finish
+= Bitir
+Something went wrong
+= Bir şey ters gitti
+Copy details
+= Ayrıntıları kopyala
+Copied
+= Kopyalandı
+FocusCollie is almost removed
+= FocusCollie neredeyse kaldırıldı
+FocusCollie is removed
+= FocusCollie kaldırıldı
+All done
+= Her şey tamam
+Look for the FocusCollie shield by the clock.
+= Saatin yanındaki FocusCollie kalkanına bakın.
+Click it and choose Parent sign-in to sort apps and set times.
+= Uygulamaları ayırmak ve saatleri ayarlamak için ona tıklayıp “Ebeveyn girişi”ni seçin.
+your child
+= çocuğunuz
+New code
+= Yeni kod
+The code works once, until {0}.
+= Kod bir kez çalışır, şu saate kadar: {0}.
+Whoever scans it can control FocusCollie on this PC.
+= Kodu tarayan kişi bu bilgisayarda FocusCollie’yi yönetebilir.
+There is no code at the moment.
+= Şu anda kod yok.
+You can connect a phone later, in the Parent panel.
+= Telefonu daha sonra ebeveyn panelinden bağlayabilirsiniz.
+Windows account
+= Windows hesabı
+Administrator
+= Yönetici
+Standard user
+= Standart kullanıcı
+Signed in now · {0}
+= Oturumu açık · {0}
+Signed in now
+= Oturumu açık
+Everyone who signs in
+= Oturum açan herkes
+6 digits or more are harder to guess.
+= 6 ya da daha fazla rakamı tahmin etmek daha zordur.
+At least 4 digits.
+= En az 4 rakam.
+✓ PINs match.
+= ✓ PIN’ler aynı.
+✓ PINs match
+= ✓ PIN’ler aynı
+Those don't match
+= Bunlar aynı değil
+The PIN must be 4 to 12 digits.
+= PIN 4 ile 12 rakam olmalı.
+The two PINs don't match.
+= İki PIN aynı değil.
+Type them again.
+= Yeniden yazın.
+That email address doesn't look right.
+= Bu e-posta adresi doğru görünmüyor.
+Check it, or leave it empty.
+= Kontrol edin ya da boş bırakın.
+Checking the PIN.
+= PIN kontrol ediliyor.
+This takes about 15 seconds.
+= Yaklaşık 15 saniye sürer.
+That isn't the PIN for the settings kept from before.
+= Bu, önceden saklanan ayarların PIN’i değil.
+Make your child’s account an administrator
+= Çocuğunuzun hesabını yönetici yap
+Pause FocusCollie
+= FocusCollie’yi duraklat
+Stop and remove the two protection services
+= İki koruma hizmetini durdur ve kaldır
+Delete the program files
+= Program dosyalarını sil
+Delete settings and apps list
+= Ayarları ve uygulama listesini sil
+Stop FocusCollie
+= FocusCollie’yi durdur
+Copy the new version
+= Yeni sürümü kopyala
+Start the two protection services
+= İki koruma hizmetini başlat
+Copy files
+= Dosyaları kopyala
+Save your settings
+= Ayarlarınızı kaydet
+Add the tray icon
+= Saatin yanına simge ekle
+Windows wouldn’t delete a copy of its settings, so if you install FocusCollie again, it asks for the PIN you have now.
+= Windows ayarlarının bir kopyasını silmedi, bu yüzden FocusCollie’yi yeniden yüklerseniz şimdiki PIN’inizi sorar.
+FocusCollie has stopped and won’t start again, but Windows wouldn’t delete {0}.
+= FocusCollie durdu ve bir daha başlamayacak, ama Windows {0} klasörünü silmedi.
+Restart the PC, then delete that folder yourself.
+= Bilgisayarı yeniden başlatın, sonra o klasörü kendiniz silin.
+Restart the PC, then delete those folders yourself.
+= Bilgisayarı yeniden başlatın, sonra o klasörleri kendiniz silin.
+Your settings were kept for next time.
+= Ayarlarınız bir dahaki sefere saklandı.
+FocusCollie and its settings have been removed.
+= FocusCollie ve ayarları kaldırıldı.
+{0} Your own Windows account and your child’s ordinary one stay as they are.
+= {0} Sizin Windows hesabınız ve çocuğunuzun normal hesabı olduğu gibi kalır.
+FocusCollie has been updated to version {0}.
+= FocusCollie {0} sürümüne güncellendi.
+Your settings are unchanged.
+= Ayarlarınız değişmedi.
+FocusCollie is installed, with your settings from before.
+= FocusCollie önceki ayarlarınızla yüklendi.
+FocusCollie is installed.
+= FocusCollie yüklendi.
+It’s checking what is running, and then blocking starts.
+= Neyin çalıştığını kontrol ediyor, sonra engelleme başlar.
+FocusCollie is installed and will spend up to 7 days learning about this PC.
+= FocusCollie yüklendi ve en çok 7 gün bu bilgisayarı tanıyacak.
+Until then it only closes what you’ve blocked, games, video and social apps outside their set times, and browsers it can’t check.
+= O zamana kadar yalnızca engellediklerinizi, saatleri dışındaki oyun, video ve sosyal uygulamaları ve kontrol edemediği tarayıcıları kapatır.
+Error: {0}
+= Hata: {0}
+
+# SetupUi.cs
+Setup
+= Kurulum
+Version {0}
+= Sürüm {0}
+Code to scan with the phone
+= Telefonla taranacak kod
+One moment…
+= Bir dakika…
+
+# Made from parts
+FocusCollie needs the parent PIN to remove it.
+= FocusCollie’yi kaldırmak için ebeveyn PIN’i gerekir.
+FocusCollie needs the parent PIN to update it.
+= FocusCollie’yi güncellemek için ebeveyn PIN’i gerekir.
+Want to see what your child will see?
+= Çocuğunuzun ne göreceğine bakmak ister misiniz?
+Your own Windows account and your child’s ordinary one stay as they are.
+= Sizin Windows hesabınız ve çocuğunuzun normal hesabı olduğu gibi kalır.

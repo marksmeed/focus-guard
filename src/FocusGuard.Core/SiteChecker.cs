@@ -249,9 +249,9 @@ public sealed class SiteChecker : IDisposable
 
     /// <summary>For the few sites without encryption. The title is the site's name, the same as the browser's own blocked page.</summary>
     private static string BlockedPage(string host, string reason) => $$"""
-        <!doctype html><html lang="en"><meta charset="utf-8"><title>{{WebUtility.HtmlEncode(host)}}</title>
+        <!doctype html><html lang="{{Words.Language}}"><meta charset="utf-8"><title>{{WebUtility.HtmlEncode(host)}}</title>
         <style>body{font:16px/1.5 "Segoe UI",sans-serif;color:#1f2937;max-width:32rem;margin:18vh auto;padding:0 1rem}h1{font-size:1.5rem}</style>
-        <h1>{{WebUtility.HtmlEncode(host)}} is blocked</h1><p>{{WebUtility.HtmlEncode(reason)}}. To ask for it, use the FocusCollie message by the clock.</p></html>
+        <h1>{{WebUtility.HtmlEncode(Words.Tr($"{host} is blocked"))}}</h1><p>{{WebUtility.HtmlEncode(Words.Tr(reason))}}. {{WebUtility.HtmlEncode(Words.Tr("To ask for it, use the FocusCollie message by the clock."))}}</p></html>
         """;
 
     public void Dispose()

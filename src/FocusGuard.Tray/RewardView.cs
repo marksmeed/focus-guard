@@ -60,7 +60,7 @@ internal sealed class RewardView : Card
         _progress.SetBounds(width - Px(18) - Px(Side), (tall - Px(36)) / 2, Px(Side), Px(36));
     }
 
-    private sealed class Progress : Control
+    private sealed class Progress : DrawnControl
     {
         private int _done, _of = 1;
 

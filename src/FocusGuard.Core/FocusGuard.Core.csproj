@@ -16,4 +16,9 @@
     <EmbeddedResource Include="app-categories.json" LogicalName="FocusGuard.Core.app-categories.json" />
   </ItemGroup>
 
+  <!-- FocusCollie's words in other languages (Words.cs). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Words\*.txt" LogicalName="words.%(Filename).txt" />
+  </ItemGroup>
+
 </Project>

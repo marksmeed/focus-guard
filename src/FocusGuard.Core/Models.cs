@@ -272,6 +272,9 @@ public sealed record LimiterConfig
     /// <summary>How many minutes before an app or website closes the child is told (see <see cref="Core.ClosingNotice"/>).</summary>
     public int ClosingNotice { get; init; } = Core.ClosingNotice.Default;
 
+    /// <summary>The language FocusCollie shows its words in on this PC, such as "de". Null for the one Windows is in (see <see cref="Words"/>).</summary>
+    public string? Language { get; init; }
+
     /// <summary>Put new games, video and social apps into those groups automatically. On by default.</summary>
     public bool AutoSortApps { get; init; } = true;
 

@@ -111,7 +111,7 @@ internal sealed class NamesPage : UserControl
 }
 
 /// <summary>One row for each name: everything that is sent about the program, how far it has got, and "Take off".</summary>
-internal sealed class NamesList : Control
+internal sealed class NamesList : DrawnControl
 {
     private static readonly int RowHeight = Px(106);
     private static readonly int StageWidth = Px(200);

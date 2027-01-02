@@ -1,4 +1,5 @@
 using System.Globalization;
+using FocusGuard.Core;
 
 namespace FocusGuard.Tray;
 
@@ -19,7 +20,7 @@ internal sealed class DateBox : DateTimePicker
     }
 
     /// <summary>In quotes it is plain text, which Windows draws as it stands.</summary>
-    private void ShowDate() => CustomFormat = $"'{Value.ToString("ddd d MMM yyyy", CultureInfo.CurrentCulture).Replace("'", "''")}'";
+    private void ShowDate() => CustomFormat = $"'{Words.Tr(Value.ToString("ddd d MMM yyyy", CultureInfo.CurrentCulture)).Replace("'", "''")}'";
 
     protected override void OnValueChanged(EventArgs e)
     {

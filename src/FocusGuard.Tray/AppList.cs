@@ -517,7 +517,7 @@ internal sealed class AppList : UserControl
 }
 
 /// <summary>The "Select all" row above the apps list, lined up with the rows' tick boxes.</summary>
-internal sealed class SelectAllHeader : Control
+internal sealed class SelectAllHeader : DrawnControl
 {
     private readonly AppList _list;
 

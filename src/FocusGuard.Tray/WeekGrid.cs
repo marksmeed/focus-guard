@@ -7,7 +7,7 @@ namespace FocusGuard.Tray;
 /// A week of half-hour cells (Monday to Sunday down the side, midnight to midnight across). Teal cells are allowed
 /// times. Click or drag to paint; dragging from an allowed cell clears instead.
 /// </summary>
-internal sealed class WeekGrid : Control
+internal sealed class WeekGrid : DrawnControl
 {
     public const int Slots = 48;
     private static readonly DayOfWeek[] Days =
