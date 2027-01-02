@@ -336,7 +336,7 @@ Close {0}
 Sign out
 = Se déconnecter
 Let me in
-= Laisse-moi entrer
+= Entrer
 Locking now
 = Verrouillage en cours
 The screen locks in {0}.
@@ -560,7 +560,7 @@ Start now
 
 # PcHours.cs
 Account hours
-= Horaires compte
+= Horaires du compte
 Time on the account
 = Temps sur le compte
 your child's account
@@ -1588,7 +1588,7 @@ About
 Close parent panel
 = Fermer l’espace parent
 Group times
-= Horaires groupes
+= Horaires des groupes
 Checking what is running first.
 = Vérification préalable de ce qui est ouvert.
 Nothing will be closed.
@@ -1608,7 +1608,7 @@ Every app and website
 Always-allowed apps, plus any groups you allow for homework
 = Les applications toujours autorisées, plus les groupes que vous autorisez pour les devoirs
 Unlock one thing
-= Débloquer un élément
+= Ouvrir un élément
 Pick an app or website
 = Choisissez une application ou un site
 For how long:
@@ -6083,3 +6083,7 @@ Antivirus on this PC stays.
 = L’antivirus de ce PC reste.
 It can’t be downloaded from the Microsoft Store again.
 = Il ne peut plus être téléchargé depuis le Microsoft Store.
+Group times||menu
+= Horaires groupes
+Account hours||menu
+= Horaires compte

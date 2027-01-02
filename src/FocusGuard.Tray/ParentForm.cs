@@ -21,7 +21,7 @@ internal sealed class ParentForm : ChromeForm
     private readonly Panel _content = new() { Dock = DockStyle.Fill, BackColor = Theme.WindowBg, Padding = PxPad(24, 0, 24, 8) };
     private readonly DonateBar _donateBar = new() { Visible = false };
     private readonly Panel _contentHost = new() { Dock = DockStyle.Fill, BackColor = Theme.WindowBg };
-    private readonly Label _toast = new() { Dock = DockStyle.Bottom, Height = Px(26), TextAlign = ContentAlignment.MiddleLeft, Font = Theme.Body, BackColor = Theme.WindowBg };
+    private readonly Label _toast = new() { UseMnemonic = false, Dock = DockStyle.Bottom, Height = Px(26), TextAlign = ContentAlignment.MiddleLeft, Font = Theme.Body, BackColor = Theme.WindowBg };
     private readonly System.Windows.Forms.Timer _toastTimer = new() { Interval = 6000 };
     private readonly List<NavItem> _nav = new();
     private Panel? _navPanel;
@@ -331,7 +331,7 @@ internal sealed class ParentForm : ChromeForm
                      ("apps", Theme.Glyph.Apps, "Apps"),
                      ("websites", Theme.Glyph.Globe, "Websites"),
                      ("", "", "Times"),
-                     ("schedule", Theme.Glyph.Calendar, GroupTimes), ("sitetime", Theme.Glyph.Hourglass, "Website limits"), ("pctime", Theme.Glyph.Clock, PcHours.Name),
+                     ("schedule", Theme.Glyph.Calendar, "Group times||menu"), ("sitetime", Theme.Glyph.Hourglass, "Website limits"), ("pctime", Theme.Glyph.Clock, "Account hours||menu"),
                      ("homework", Theme.Glyph.Book, "Homework"), ("holidays", Theme.Glyph.Party, "Holidays"), ("rewards", Theme.Glyph.Star, "Rewards"),
                      ("", "", "Set up"),
                      ("phones", Theme.Glyph.Phone, "Phones"),

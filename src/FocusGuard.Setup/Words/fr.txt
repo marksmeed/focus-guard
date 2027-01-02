@@ -364,7 +364,7 @@ That stops anyone else connecting a phone here.
 You can still connect yours in the Parent panel.
 = Vous pouvez toujours connecter le vôtre dans l’espace parent.
 Answer requests and give extra time, wherever you are.
-= Répondez aux demandes et donnez du temps en plus, où que vous soyez.
+= Répondez aux demandes et donnez du temps, où que vous soyez.
 Press Show the code, then point the phone’s camera at it.
 = Affichez le code et visez-le avec le téléphone.
 Tap the focusguard.uk link.

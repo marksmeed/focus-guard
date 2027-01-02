@@ -336,7 +336,7 @@ Close {0}
 Sign out
 = Oturumu kapat
 Let me in
-= Girmeme izin ver
+= Giriş
 Locking now
 = Şimdi kilitleniyor
 The screen locks in {0}.
@@ -6083,3 +6083,7 @@ Antivirus on this PC stays.
 = Bu bilgisayardaki virüsten koruma kalır.
 It can’t be downloaded from the Microsoft Store again.
 = Microsoft Store’dan yeniden indirilemez.
+Group times||menu
+= Grup saatleri
+Account hours||menu
+= Hesap saatleri

@@ -6083,3 +6083,7 @@ Antivirus on this PC stays.
 = Der Virenschutz auf diesem PC bleibt.
 It can’t be downloaded from the Microsoft Store again.
 = Es kann nicht noch einmal aus dem Microsoft Store geladen werden.
+Group times||menu
+= Gruppenzeiten
+Account hours||menu
+= Kontozeiten
