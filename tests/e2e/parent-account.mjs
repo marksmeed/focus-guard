@@ -135,6 +135,7 @@ try {
   let current = FIRST;
   if (withPhone) {
     await page.click('nav button:has-text("Settings")');
+    await page.click('button[data-key=pins]');
     await page.click('button[data-key=account-password]');
     await pinSheet(['a', SECOND], ['b', SECOND]);
     check('The phone sets a new password', await told(/New password for Mum set from Mum's phone/, 30));

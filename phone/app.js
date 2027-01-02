@@ -1509,7 +1509,7 @@ function settings() {
     h('section', { class: 'card list' },
       line('alerts', tile('bell', 'pink'), 'Alerts on this phone', !canAlert() ? 'Not on this phone yet' : alertsOn() && mine?.alerts ? `Requests${mine.week ? ' and the weekly summary' : ''}` : 'Off', go('alerts')),
       line('phones', tile('phone', 'orange'), 'Phones', s.phones.length === 1 ? 'Only this one' : `${s.phones.length} can control ${pcName()}`, go('phones')),
-      line('pins', tile('lock', 'grey'), 'PINs', s.pinOff ? 'The PC PIN is turned off' : 'For this phone and for the PC', go('pins'))),
+      line('pins', tile('lock', 'grey'), 'PINs', s.pinOff ? 'The PC PIN is turned off' : s.parentAccount ? 'And the password of your Windows account' : 'For this phone and for the PC', go('pins'))),
     h('section', { class: 'card list' }, line('help', tile('help', 'grey'), 'Help and updates', s.update ?? `FocusCollie ${versionName(s.version)}`, go('help'))),
     h('section', { class: 'card' }, h('h2', {}, 'This phone'),
       h('button', { class: 'secondary', 'data-key': 'another', onclick: () => scan() }, 'Connect another PC'),
