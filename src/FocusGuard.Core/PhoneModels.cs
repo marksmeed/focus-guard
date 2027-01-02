@@ -88,6 +88,8 @@ public sealed record PhoneCommand
     public int Minutes { get; init; }
     /// <summary>For setParentLock: when the lock ends by itself. 0 for not at all, null to leave that as it is.</summary>
     public int? EndMinutes { get; init; }
+    /// <summary>For "setSiteLimit": the limit on Saturday and Sunday, when that is another one than Minutes. 0 for none.</summary>
+    public int? WeekendMinutes { get; init; }
     public bool? On { get; init; }
     /// <summary>The app's id from the apps list (<see cref="PhoneSnapshots.AppId"/>).</summary>
     public string? App { get; init; }
@@ -108,7 +110,7 @@ public sealed record PhoneCommand
     public PushSubscription? Push { get; init; }
     /// <summary>For "changesSeen": the time of the newest change the parent saw.</summary>
     public DateTimeOffset? SeenUpTo { get; init; }
-    /// <summary>For "shareRules" and "useRules": what this set of PCs is known by.</summary>
+    /// <summary>For "shareRules" and "useRules": what this set of PCs is known by. Null in "useRules" for a PC with rules of its own.</summary>
     public string? Set { get; init; }
     /// <summary>For "shareRules": the other PCs in it.</summary>
     public List<SharedPc>? Pcs { get; init; }
@@ -180,6 +182,9 @@ public static class PhoneSnapshots
         maxMinutes = Override.MaxMinutes,
         // Always there too. The rules themselves are in a snapshot of their own.
         sharing = new { set = sharing?.Set, pcs = sharing?.With.Select(p => new { id = p.Id, name = p.Name }).ToList() },
+        // The phone can set times, limits, rewards and holidays here ("useRules", also without other PCs), and needs to know them in this format.
+        settings = SharedRules.Format,
+        autoSort = s.AutoSortApps,
         previews = true, // This PC can send pictures of websites ("previewSite").
         pinResetAt = s.PinResetAt,
         pinResetReady = s.PinResetReady,
@@ -239,6 +244,7 @@ public static class PhoneSnapshots
             group = a.Group,
             groupId = a.GroupId,
             isNew = a.IsUnsorted ? true : (bool?)null,
+            homework = a.InHomework ? true : (bool?)null,
         }).ToList(),
         rules = s.Rules.Where(r => !s.NeverCloses(r) && (r.Kind != RuleKind.Site || s.WebsitesOn)).Select(r => new { id = r.Id, name = r.Name, kind = r.Kind, groupId = r.Group == Group.Scheduled ? r.GroupId : null, same = r.Same })
             .Concat(s.OnlyLimited().Select(l => new { id = l.RuleId, name = l.Name, kind = RuleKind.Site, groupId = (string?)null, same = (string?)null })).ToList(),
@@ -258,6 +264,7 @@ public static class PhoneSnapshots
             groupId = x.GroupId,
             rule = x.RuleId,
             list = x.ListName,
+            homework = x.InHomework ? true : (bool?)null,
         }).TakeWhile(x => (room -= JsonSerializer.Serialize(x, Json).Length + 1) > 0).OrderBy(x => x.site, StringComparer.Ordinal).ToList();
         return new
         {
@@ -269,17 +276,18 @@ public static class PhoneSnapshots
             otherBrowsersBlocked = s.OtherBrowsersBlocked,
             // The rules work in Firefox too.
             firefox = FirefoxRules.Ready,
-            lists = s.SiteLists.Select(l => new { site = l.Id, name = l.Name, group = l.Group, groupId = l.GroupId, count = l.Count }).ToList(),
+            lists = s.SiteLists.Select(l => new { site = l.Id, name = l.Name, group = l.Group, groupId = l.GroupId, count = l.Count, homework = l.InHomework ? true : (bool?)null, serious = SiteListGroups.FromId(l.Id)?.Serious == true ? true : (bool?)null }).ToList(),
             sites,
         };
     }
 
-    /// <summary>The rules this PC has in common with others, whole, so that the phone can compare them itself.</summary>
+    /// <summary>The rules of this PC, whole, so that the phone can show and change them, and compare them with those of others itself.</summary>
+    /// <param name="sharing">Null when this PC has rules of its own.</param>
     /// <param name="locks">Every account on this PC, if account hours would lock all of them.</param>
-    public static object Rules(RuleSharing sharing, LimiterConfig config, List<string>? locks = null)
+    public static object Rules(RuleSharing? sharing, LimiterConfig config, List<string>? locks = null)
     {
-        var rules = new { set = sharing.Set, format = SharedRules.Format, changed = sharing.Changed, prints = SharedRules.Fingerprints(config), parts = SharedRules.Read(config), locks };
-        return JsonSerializer.SerializeToUtf8Bytes(rules, Json).Length <= MaxRulesLength ? rules : new { set = sharing.Set, format = SharedRules.Format, tooBig = true };
+        var rules = new { set = sharing?.Set, format = SharedRules.Format, changed = sharing?.Changed, prints = SharedRules.Fingerprints(config), parts = SharedRules.Read(config), locks };
+        return JsonSerializer.SerializeToUtf8Bytes(rules, Json).Length <= MaxRulesLength ? rules : new { set = sharing?.Set, format = SharedRules.Format, tooBig = true };
     }
 
     public static object Activity(IEnumerable<ActivityEntry> entries, StatusInfo s, LimiterConfig config)

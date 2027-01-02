@@ -51,7 +51,7 @@ name.
   The PC saves the highest `n` it has accepted and ignores anything not above it, so a message can't be repeated.
   It also refuses messages whose `n` is more than 10 minutes from the relay's clock, so an old "allow 30 minutes" does
   nothing. Only rules from another PC can wait for longer (see One set of rules). The relay's clock is used because the child can change the PC's.
-- **PC to phone** messages are snapshots, one per slot (`now`, `apps`, `activity`, `sites`, `rules` while PCs share them, and `report` or `preview` when one was asked for). A newer one replaces the older one.
+- **PC to phone** messages are snapshots, one per slot (`now`, `apps`, `activity`, `sites`, `rules` with the times and limits, and `report` or `preview` when one was asked for). A newer one replaces the older one.
   Each holds `v`, the relay's time in milliseconds, which only rises, and the phone ignores an older one. Results of recent commands travel in `now`.
 
 ## What the relay stores
@@ -171,9 +171,9 @@ parent taps it, and one that is known to be for adults has no picture.
 ## What a phone can do
 
 The same things as the Parent panel, through the same code in the service, without the PIN: start or end free time, homework
-mode and unlocks, allow more time on the account (an unlock with the rule `*pc*`; the hours themselves are set at the PC), lock the limited accounts until a parent unlocks them (`setParentLock`), stop the PC taking the parent PIN (`setPinAtPc`, which only a phone can send), answer requests, move apps between groups, turn blocking on or off, choose what happens to unlisted apps, turn
+mode and unlocks, allow more time on the account (an unlock with the rule `*pc*`), or on a whole group (`group:` and its id), lock the limited accounts until a parent unlocks them (`setParentLock`), stop the PC taking the parent PIN (`setPinAtPc`, which only a phone can send), answer requests, move apps between groups, turn blocking on or off, choose what happens to unlisted apps, turn
 website rules on or off, answer "Allow it?" about a website that was looked up, move websites and ready-made groups between groups, add or remove a website, choose what happens to unlisted
-websites, set a new PIN, and add or remove phones. A phone can be removed from the Parent panel or from another phone, and its keys are deleted
+websites, set a limit for one website (`setSiteLimit`, `removeSiteLimit`), choose what works during homework (`setHomeworkItem`), sort new apps by themselves or not (`setAutoSort`), set a new PIN, and add or remove phones. A phone can be removed from the Parent panel or from another phone, and its keys are deleted
 from the PC at once. If the relay no longer knows a phone (it was disconnected on the phone itself), the PC forgets it too.
 If the relay loses all its data, the PC registers again and puts its phones back.
 
@@ -189,6 +189,18 @@ FocusGuard doesn't sort that app again. The app asks for the phone PIN first, be
 
 Requests made in one go carry exactly the same time (`at`). The app shows them as one card with a tick for each, and answers them with
 one message (`rules`, and `notRules` for the ones left out). Older PCs never send two with the same time, so they aren't affected.
+
+### Times and limits
+
+The Times page (`phone/times.js`) sets when each group can be used and for how long, homework times, rewards, holidays, when the PC can be used, and limits for one
+website. Settings has safe search, AI answers, the browsers' own games and the warning before closing.
+
+- They use the same message as rules from another PC: `useRules`, with only the parts that changed. A PC that shares no rules takes it without a `set`.
+- Each part goes with the fingerprint of what the phone showed (`saw`). If it was changed at the PC meanwhile, the PC changes nothing and the parent looks again.
+- On PCs that share rules, the others get the change too if that part was the same there. One that was different already is left alone, and the parent is asked about it as usual.
+- It isn't kept for a PC that is off, unless it shares rules.
+- `settings` in `now` says that a PC can do this. For an older one the page says that it needs an update first.
+- Saving times needs the phone PIN, unless it was typed in the last 5 minutes. News from the PC doesn't redraw a page with something unsaved on it.
 
 ### Forgot PIN
 
@@ -232,7 +244,7 @@ on a PC until a parent has seen what does and said yes.
 - **Shared:** the times and limits of app groups, websites, daily limits for websites, extra time for revision, account hours, homework times, holidays and the warning before closing.
   **Each PC's own:** which of its apps are in which group, the PIN, the phones, and the time used. So a limit of an hour is an hour on each PC.
 - `shareRules` gives a PC the random id of the set and the names of the others. From then on it keeps `rules` up to date for each of its phones: every shared part, a
-  fingerprint of each, and which were changed at that PC and when. Before that, no rules leave the PC this way.
+  fingerprint of each, and which were changed at that PC and when. A PC that isn't in a set sends `rules` too, for the Times page, while a phone is looking.
 - The phone compares the PCs itself (`phone/rules.js`), puts every difference in words, and lets the parent choose which PC's rules to use for each part.
   Rules it can't put in words, from a newer version for example, can't be used.
 - `useRules` takes the chosen parts to each PC that has something else, with the fingerprints of what the parent saw there. If any of it has changed since, or anything in it is
@@ -251,7 +263,7 @@ on a PC until a parent has seen what does and said yes.
 Connecting a phone includes choosing a **phone PIN**. It opens the app on that phone and is separate from the PC PIN. The app
 locks when it is opened and after a minute out of sight. Face ID, Touch ID or a fingerprint (WebAuthn) can be turned on as a
 quicker way in. Changing either PIN from the phone, or turning Face ID on, needs the phone PIN.
-Turning blocking, website rules or alerts off, allowing everything or whatever is on no list (also for a while, or when the child asks for it), and removing another phone need it too,
+Changing times and limits, turning blocking, website rules or alerts off, allowing everything or whatever is on no list (also for a while, or when the child asks for it), and removing another phone need it too,
 unless it was typed in the last 5 minutes since the app was opened. Opening the app with Face ID doesn't count as typing it.
 
 - The PIN is kept only on the phone, as a PBKDF2-SHA256 hash beside the connection keys. It is never sent to the PC or the website.

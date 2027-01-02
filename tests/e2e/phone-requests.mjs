@@ -77,7 +77,7 @@ await page.evaluate(async now => {
 await page.reload();
 await page.fill('#lock input', '1234');
 await page.click('#lock .primary');
-await page.click('nav button:has-text("Requests")');
+await page.click('[data-key=tab-requests]');
 
 const card = words => page.locator('.request', { hasText: words });
 const chosen = c => c.locator('.chip.on').innerText();
@@ -86,13 +86,13 @@ const gone = c => c.waitFor({ state: 'detached' });
 
 const minecraft = card('of Minecraft');
 await minecraft.waitFor();
-check('It starts at what was asked for', await chosen(minecraft) === '1h' && await minecraft.locator('.primary').innerText() === 'Allow 1h', await minecraft.innerText());
+check('It starts at what was asked for', await chosen(minecraft) === '1 hour' && await minecraft.locator('.primary').innerText() === 'Allow 1h', await minecraft.innerText());
 await picture('requests');
-await minecraft.locator('.chip', { hasText: '15m' }).click();
-check('Another time can be picked', await chosen(minecraft) === '15m' && await minecraft.locator('.primary').innerText() === 'Allow 15 min', await minecraft.innerText());
-check('Only that request changes', await chosen(card('of Roblox')) === '30m');
+await minecraft.locator('.chip', { hasText: '15 min' }).click();
+check('Another time can be picked', await chosen(minecraft) === '15 min' && await minecraft.locator('.primary').innerText() === 'Allow 15 min', await minecraft.innerText());
+check('Only that request changes', await chosen(card('of Roblox')) === '30 min');
 await page.waitForTimeout(2500); // The screen is drawn again with news from the PC.
-check('It stays picked when the screen is drawn again', await chosen(minecraft) === '15m');
+check('It stays picked when the screen is drawn again', await chosen(minecraft) === '15 min');
 await picture('requests-15');
 check('Nothing is sent before Allow is pressed', !await last());
 /** The message at the bottom, once it says how long this app is allowed. After 5 seconds, whatever it says by then. */
@@ -108,7 +108,7 @@ const again = async (...requests) => {
 };
 await again({ rule: 'minecraft', name: 'Minecraft', minutes: 120, at: at(0), openUntil: at(-8) }); // It has 8 minutes left.
 await card('asked for 2h of Minecraft').waitFor();
-check('It stays picked when the child asks again for longer', await chosen(minecraft) === '15m' && await minecraft.locator('.primary').innerText() === 'Allow 15 min', await minecraft.innerText());
+check('It stays picked when the child asks again for longer', await chosen(minecraft) === '15 min' && await minecraft.locator('.primary').innerText() === 'Allow 15 min', await minecraft.innerText());
 await minecraft.locator('.primary').click();
 await gone(minecraft);
 let s = await last();
@@ -118,7 +118,7 @@ check('The 15 minutes come after the time it has left', ends.some(e => said.incl
 check('15 minutes is what the PC is told', s.do === 'startOverride' && s.minutes === 15 && s.rule === 'minecraft', s);
 
 const group = card('of 2 apps');
-check('A time that isn’t on the list has its own button', await chosen(group) === '45m', await group.innerText());
+check('A time that isn’t on the list has its own button', await chosen(group) === '45 min', await group.innerText());
 await group.locator('.chip', { hasText: 'Other' }).click();
 const box = page.locator('dialog input[name=minutes]');
 for (const wrong of ['0', '1.5', 'abc', '1441', '']) {
@@ -142,8 +142,8 @@ s = await last();
 check('Several apps: the typed time, for the ticked ones only', s.minutes === 20 && s.rules.join() === 'cs2' && s.notRules.join() === 'steam', s);
 
 const roblox = card('of Roblox');
-await roblox.locator('.chip', { hasText: 'All day' }).click();
-check('All day says until midnight', await roblox.locator('.primary').innerText() === 'Allow until midnight', await roblox.innerText());
+await roblox.locator('.chip', { hasText: 'Until midnight' }).click();
+check('Until midnight says until midnight', await roblox.locator('.primary').innerText() === 'Allow until midnight', await roblox.innerText());
 const left = (new Date().setHours(24, 0, 0, 0) - Date.now()) / 60_000;
 await roblox.locator('.primary').click();
 await gone(roblox);
@@ -159,7 +159,7 @@ s = await last();
 check('Not now still turns it down', s.do === 'declineRequest' && s.rule === 'spotify', s);
 await again({ rule: 'minecraft', name: 'Minecraft', minutes: 30, at: at(0) });
 await minecraft.waitFor();
-check('Once answered, the next request starts at what was asked for', await chosen(minecraft) === '30m', await minecraft.innerText());
+check('Once answered, the next request starts at what was asked for', await chosen(minecraft) === '30 min', await minecraft.innerText());
 
 // Extra time for revision: the child starts it, so a yes doesn't say when it ends.
 await again({ rule: 'reward:games', name: 'Games for 1 hour of revision', minutes: 20, at: at(1) });

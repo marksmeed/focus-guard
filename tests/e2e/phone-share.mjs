@@ -143,6 +143,7 @@ await picture('share-5-up-to-date');
 await page.click('[data-key=tab-home]');
 check('No differences are left', await page.locator('[data-key=rules-differ]').count() === 0);
 await page.click('[data-key=homework]');
+await box.locator('[data-key=go]').click();
 await page.waitForFunction(() => sent.length === 6);
 list = (await sent()).slice(4);
 check('Homework mode starts on both', list.every(c => c.do === 'startOverride' && c.kind === 'HomeworkMode') && new Set(list.map(c => c.pc)).size === 2, list);
@@ -150,6 +151,7 @@ await page.locator('#toast', { hasText: 'too.' }).waitFor();
 await page.evaluate(() => off.add('l'));
 await page.evaluate(() => { live.l.seenAt = 1; });
 await page.click('[data-key=homework]');
+await box.locator('[data-key=go]').click();
 await page.locator('#toast', { hasText: 'Not on Sam’s PC (LAPTOP)' }).waitFor({ timeout: 15000 });
 check('and isn’t kept for one that is off', (await sent()).length === 7, await sent());
 
@@ -219,6 +221,28 @@ const lines = await page.evaluate(async () => {
 });
 check('Each group on the PC has its line', lines[0].length === 2 && lines[0][0].name === 'Games' && /called “School”, always allowed/.test(lines[0][0].becomes) && lines[0][1].name === 'School' && /^always allowed/.test(lines[0][1].becomes), lines[0]);
 check('A name with a space is the same name', lines[1].length === 1 && !/not there/.test(lines[1][0].was + lines[1][0].becomes) && lines[2].length === 0, lines[1]);
+
+// Looking at the other PCs from a page with times on it, and staying or going.
+await page.evaluate(() => { for (const p of Object.values(live)) { p.data.now.settings = 1; p.data.rules = { ...p.data.rules, format: 1, changed: {} }; } });
+await page.click('[data-key=tab-times]');
+await page.click('[data-key=group-games]');
+await page.click('[data-key=pcs]');
+await box.locator('.close').click();
+await page.click('[data-key=days-weekend]');
+check('The page still works after looking at the PCs', await page.locator('[data-key=days-weekend][aria-pressed=true]').count() === 1);
+await page.click('[data-key=from0-more]');
+await page.click('[data-key=pcs]');
+await box.locator('.pick button:not(.on)').click();
+check('Another PC isn’t shown before a change is given up', /Leave without saving/.test(await words()), await words());
+await box.locator('.close').click();
+await page.click('[data-key=from0-more]');
+check('Staying keeps it', /At weekends/.test(await page.locator('.sum').innerText()) && await page.locator('[data-key=save]').count() === 1);
+const shown = await page.locator('[data-key=pcs]').innerText();
+await page.click('[data-key=pcs]');
+await box.locator('.pick button:not(.on)').click();
+await box.locator('button', { hasText: 'Leave' }).click();
+await page.waitForSelector('[data-key=more-time]');
+check('Leaving goes to the other PC', await page.locator('[data-key=pcs]').innerText() !== shown, shown);
 
 await browser.close();
 server.close();

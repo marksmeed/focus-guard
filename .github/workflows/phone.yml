@@ -86,6 +86,27 @@ jobs:
       - name: Give two PCs the same rules
         run: node tests/e2e/phone-share.mjs
 
+  times:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: mariadb:10.11
+        env: { MARIADB_DATABASE: fg, MARIADB_USER: fg, MARIADB_PASSWORD: test, MARIADB_RANDOM_ROOT_PASSWORD: 'yes' }
+        ports: ['3306:3306']
+        options: --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Set a PC's times from the phone app
+        run: |
+          echo test | php server/relay-setup.php "$RUNNER_TEMP/relay" "mysql:host=127.0.0.1;dbname=fg" fg
+          FG_RELAY_CONFIG="$RUNNER_TEMP/relay/config.php" PHP_CLI_SERVER_WORKERS=6 php -d opcache.enable=0 -S localhost:8080 -t server > /dev/null 2>&1 &
+          npm install --no-save --no-package-lock playwright-core@1.56.1
+          dotnet build tools/FakePc
+          node tests/e2e/phone-times.mjs
+
   pictures:
     runs-on: windows-latest
     steps:

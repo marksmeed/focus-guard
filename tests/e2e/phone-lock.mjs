@@ -32,6 +32,8 @@ page.setDefaultTimeout(30000);
 page.on('pageerror', e => check('No error in the phone app', false, e.message));
 const typePin = async () => { await wait(700); const box = page.locator('input[name=now]'); if (await box.count()) { await box.fill(PHONE_PIN); await page.click('form button.primary'); } };
 const row = (key, words) => page.click(`button[data-key=${key}]:has-text("${words}")`);
+/** The switch for the PC PIN is in Settings. The rest is on Home. */
+const pinSwitch = async () => { await page.click('[data-key=tab-settings]'); await page.click('[data-key=pins]'); await page.click('[data-key=pin-off]'); };
 try {
   await page.goto(offer.phoneOffer.link);
   await page.fill('input[name=name]', "Mark's phone");
@@ -46,7 +48,7 @@ try {
 
   // Locking
   const before = new Date(Date.now() - 1000);
-  await row('lock-pc', 'Lock the PC now');
+  await row('lock-pc', 'Lock the PC');
   let s = await until(s => s.parentLock);
   check('One tap on the phone locks it', !!s.parentLock && !s.pcAllowed);
   for (let i = 0; i < 20 && !await locked(before); i++) await wait(500);
@@ -66,9 +68,10 @@ try {
   check('The phone takes the end time off, and it stays locked', !!s.parentLock && !s.parentLock.until && !s.pcAllowed);
 
   // The PIN
-  await row('pin-off', 'Turn off the PC PIN');
+  await pinSwitch();
   await page.click('text=Turn it off');
   s = await until(s => s.pinOff);
+  await page.click('[data-key=tab-home]');
   check('The phone turns the PIN off', s.pinOff);
   for (const pin of ['0001', '0002', '0003', '0004', '0005', '0006', PIN]) {
     const answer = await ask({ command: 'verifyPin', pin });
@@ -83,16 +86,18 @@ try {
   await typePin();
   s = await until(s => !s.parentLock);
   check('The phone unlocks it', !s.parentLock && s.pcAllowed);
-  await row('pin-off', 'PC PIN turned off');
+  await pinSwitch();
   await typePin();
   s = await until(s => !s.pinOff);
   check('The phone turns the PIN back on', !s.pinOff);
   check('The PIN works, and the wrong ones did not count', (await ask({ command: 'verifyPin', pin: PIN })).ok);
 
+  await page.click('[data-key=tab-home]');
+
   // A pause ends when a parent locks, or turns the PIN off
-  for (const [key, words, sure, done] of [['lock-pc', 'Lock the PC now', '', s => s.parentLock], ['pin-off', 'Turn off the PC PIN', 'Turn it off', s => s.pinOff]]) {
+  for (const [key, words, sure, done] of [['lock-pc', 'Lock the PC', '', s => s.parentLock], ['pin-off', 'Turn off the PC PIN', 'Turn it off', s => s.pinOff]]) {
     check('Paused', (await ask({ command: 'maintenance', minutes: 5, pin: PIN })).ok && !!(await status()).maintenanceUntil);
-    await row(key, words);
+    if (sure) await pinSwitch(); else await row(key, words);
     if (sure) await page.click(`text=${sure}`);
     s = await until(done);
     check(`"${words}" ends a pause`, !!done(s) && !s.maintenanceUntil);
@@ -120,7 +125,7 @@ try {
   check('A yes from before a newer change changes nothing', shared.old?.ok === false, JSON.stringify(shared));
   s = await status();
   check('Rules from another PC are used', shared.used?.ok && s.groups.find(g => g.id === 'games')?.dailyLimitMinutes === 45 && s.sharedWith?.[0] === 'LAPTOP', JSON.stringify(shared));
-  await row('pin-off', 'PC PIN turned off'); // The check above left it off.
+  await pinSwitch(); // The check above left it off.
   await typePin();
   await until(s => !s.pinOff);
   check('Sharing cannot be stopped without the PIN', !(await ask({ command: 'stopSharing' })).ok && (await status()).sharedWith?.length === 1);
