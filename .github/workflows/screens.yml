@@ -4,21 +4,26 @@ name: Pictures of the screens
 # checking the look and for the user guide.
 on:
   pull_request:
-    paths: ['src/FocusGuard.Tray/**', 'src/FocusGuard.Setup/**', 'tools/TrayShots/**', 'tools/SetupShots/**', 'tests/e2e/screens.ps1', 'tests/e2e/scaled.ps1', '.github/workflows/screens.yml']
+    paths: ['src/FocusGuard.Core/Words/**', 'src/FocusGuard.Core/Words.cs', 'src/FocusGuard.Tray/**', 'src/FocusGuard.Setup/**', 'tools/TrayShots/**', 'tools/SetupShots/**', 'tests/e2e/screens.ps1', 'tests/e2e/scaled.ps1', '.github/workflows/screens.yml']
   workflow_dispatch:
     inputs:
       show:
         description: Pictures to print into the log, by name, separated by commas
         required: false
         default: ''
+      languages:
+        description: Only the pictures in other languages, at this scaling (100, 125 or 150)
+        required: false
+        default: ''
 
 # A newer push makes an unfinished run pointless.
 concurrency:
-  group: screens-${{ github.ref }}
+  group: screens-${{ github.ref }}-${{ inputs.languages }}
   cancel-in-progress: true
 
 jobs:
   screens:
+    if: inputs.languages == ''
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -56,6 +61,7 @@ jobs:
   # Every page and window, Setup's too, on screens where Windows makes everything bigger. 1366 x 768 is a small
   # laptop, where Windows goes no further than 125%.
   scaled:
+    if: inputs.languages == ''
     name: Screens at ${{ matrix.percent }}% on ${{ matrix.width }} x ${{ matrix.height }}
     runs-on: windows-latest
     timeout-minutes: 20
@@ -85,4 +91,35 @@ jobs:
         if: always()
         with:
           name: scaled-${{ matrix.percent }}-${{ matrix.height }}
+          path: out/shots
+
+  # Every page and window in each of the other languages, which need more room than English. The pictures are in the log
+  # (lines starting SHOT), and so is each text that stays in English (lines starting ENGLISH), which can be a name.
+  languages:
+    name: Screens in ${{ matrix.language }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [de, es, fr, it, pl, tr]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build the programs that draw them
+        shell: pwsh
+        run: |
+          dotnet publish tools/TrayShots -c Release -o out/tools
+          dotnet publish tools/SetupShots -c Release -o out/tools
+      - name: Draw them
+        shell: pwsh
+        env:
+          SHOTS_LANGUAGE: ${{ matrix.language }}
+        run: tests/e2e/scaled.ps1 -Tools out/tools -Out out/shots -Percent ${{ inputs.languages || '100' }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-${{ matrix.language }}
           path: out/shots

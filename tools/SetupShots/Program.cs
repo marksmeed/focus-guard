@@ -27,6 +27,7 @@ internal static class Program
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         var folder = Directory.CreateDirectory(args[0]).FullName;
+        Fit.SpeakAsAsked();
         if (!Fit.RightScaling(args.ElementAtOrDefault(1))) return 1;
         var faults = 0;
         using var form = new SetupForm();

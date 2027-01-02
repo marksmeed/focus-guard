@@ -2,6 +2,17 @@ using System.Drawing.Imaging;
 using System.Reflection;
 using FocusGuard.Core;
 using FocusGuard.Tray;
+using Button = System.Windows.Forms.Button;
+using CheckBox = System.Windows.Forms.CheckBox;
+using ComboBox = System.Windows.Forms.ComboBox;
+using ContextMenuStrip = System.Windows.Forms.ContextMenuStrip;
+using Form = System.Windows.Forms.Form;
+using Label = System.Windows.Forms.Label;
+using LinkLabel = System.Windows.Forms.LinkLabel;
+using ListView = System.Windows.Forms.ListView;
+using Panel = System.Windows.Forms.Panel;
+using TextBox = System.Windows.Forms.TextBox;
+using TextRenderer = System.Windows.Forms.TextRenderer;
 
 namespace TrayShots;
 
@@ -43,6 +54,7 @@ internal static class Program
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         var folder = Directory.CreateDirectory(args[0]).FullName;
+        Fit.SpeakAsAsked();
         if (!Fit.RightScaling(args.ElementAtOrDefault(1))) return 1;
         using var form = new ParentForm("1234");
         form.Show();
@@ -1055,7 +1067,7 @@ internal static class Program
 
             using (var menu = (ContextMenuStrip)Call("CopyMenu")!)
             {
-                Expect(menu.Items.Cast<ToolStripItem>().Select(i => i.Text).SequenceEqual(new[] { "Games", "Tools && more" }), "the menu lists the other groups");
+                Expect(menu.Items.Cast<ToolStripItem>().Select(i => i.Text).SequenceEqual(new[] { Words.Tr("Games"), "Tools && more" }), "the menu lists the other groups");
                 menu.Show(form, new Point(300, 300));
                 Application.DoEvents();
                 using (var picture = new Bitmap(menu.Width, menu.Height))
@@ -1070,7 +1082,7 @@ internal static class Program
             }
             Expect(Times(grid) == Times(expected), "the chart shows the other group's times");
             Expect(((Segmented)Field("_limit")).SelectedValue is 45 && ((Segmented)Field("_weekendLimit")).SelectedValue is 180, "both daily limits are copied, a custom one too");
-            Expect(((TextBox)Field("_groupName")).Text == "Social" && (string)Field("_groupId") == "social", "the open group keeps its name");
+            Expect(((TextBox)Field("_groupName")).Text == Words.Tr("Social") && (string)Field("_groupId") == "social", "the open group keeps its name");
             Expect(((FlatButton)Field("_saveGroup")).Enabled, "it waits for Save changes");
             form.ShowStatus(three);
             Expect(Times(grid) == Times(expected), "a refresh keeps the copied times");

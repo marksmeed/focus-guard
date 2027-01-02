@@ -26,6 +26,9 @@ public static class Words
     private static readonly Dictionary<string, WordList?> Lists = new();
     private static volatile WordList? _current;
 
+    /// <summary>For the programs that draw every window (tools/TrayShots): told each text, or sentence, that stays in English.</summary>
+    internal static Action<string>? LeftInEnglish { get; set; }
+
     /// <summary>The language words are shown in, such as "de".</summary>
     public static string Language => _current?.Language ?? "en";
 
@@ -169,7 +172,12 @@ public sealed class WordList
             if (_found.TryGetValue(text, out var known)) return known;
             if (_found.Count > MostKept) _found.Clear();
         }
-        var words = Work(text, 0) ?? FocusGuard.Core.Words.WithoutNote(text);
+        var words = Work(text, 0);
+        if (words is null)
+        {
+            if (HasLetter(text) && text[text.Length - 1] != '\u200B') FocusGuard.Core.Words.LeftInEnglish?.Invoke(text);
+            words = FocusGuard.Core.Words.WithoutNote(text);
+        }
         lock (_found) _found[text] = words;
         return words;
     }
@@ -268,7 +276,7 @@ public sealed class WordList
 
     private string? Several(string text, int depth, Regex ends, bool all, out bool found)
     {
-        var (made, any, every, from) = (new StringBuilder(), false, true, 0);
+        var (made, left, any, every, from) = (new StringBuilder(), new List<string>(), false, true, 0);
         found = false;
         foreach (Match end in ends.Matches(text))
         {
@@ -280,13 +288,16 @@ public sealed class WordList
         if (from == 0) return null;
         Add(text.Substring(from));
         found = every;
-        return any && (every || !all) ? made.ToString() : null;
+        if (!any || (!every && all)) return null;
+        if (!every && depth == 0) foreach (var part in left) FocusGuard.Core.Words.LeftInEnglish?.Invoke(part);
+        return made.ToString();
 
         void Add(string part)
         {
             var words = part.Length == 0 ? null : Work(part, depth + 1);
             any |= words is not null;
             every &= words is not null || part.Length == 0;
+            if (words is null && HasLetter(part)) left.Add(part);
             made.Append(words ?? part);
         }
     }
