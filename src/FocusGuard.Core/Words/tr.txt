@@ -5833,3 +5833,5 @@ midnight
 = gece yarısı
 There’s no picture of this one, because this PC can’t make one.
 = Bunun resmi yok, çünkü bu bilgisayar resim oluşturamıyor.
+{0} request for more time
+= {0} ek süre isteği

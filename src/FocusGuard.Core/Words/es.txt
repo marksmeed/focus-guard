@@ -5833,3 +5833,5 @@ midnight
 = medianoche
 There’s no picture of this one, because this PC can’t make one.
 = No hay imagen de este, porque este PC no puede hacerla.
+{0} request for more time
+= {0} petición de más tiempo

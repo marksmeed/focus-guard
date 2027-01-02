@@ -71,6 +71,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check the languages
         run: node tests/phone-words.mjs
+      - name: Check that the Windows app has its words in every language
+        run: dotnet run --project tools/Words
       - name: Open the phone app while things go wrong
         run: |
           npm install --no-save --prefix tests/e2e playwright-core@1
