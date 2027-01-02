@@ -17,7 +17,7 @@ internal sealed class WebsitesPage : UserControl
     private readonly RulesStrip _rules;
     private readonly ParentForm.RadioCard _blockSites = new("Blocked (stricter)", "Any website not on a list is blocked. Best once you've sorted the websites.");
     private readonly ParentForm.RadioCard _allowSites = new("Allowed, except websites I block", "Any website not on a list can be opened.");
-    private readonly GroupPicker _groups = new() { Width = Px(150) };
+    private readonly GroupPicker _groups = new();
     private readonly Label _state = Theme.Label("", Theme.CardTitle);
     private readonly Label _hint = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private readonly TextBox _add = new() { Font = Theme.Body, PlaceholderText = "Add a website, e.g. example.com", Width = Px(240) };

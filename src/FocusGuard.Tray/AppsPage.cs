@@ -18,7 +18,7 @@ internal sealed class AppsPage : UserControl
     private readonly SearchBox _search = new() { Width = Px(260) };
     private readonly Dictionary<View, ParentForm.FilterPill> _pills = new();
     private readonly FlowLayoutPanel _pillFlow = new() { BackColor = Theme.WindowBg, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty };
-    private readonly GroupPicker _groups = new() { Width = Px(150) };
+    private readonly GroupPicker _groups = new();
     private readonly RulesStrip _rules = new("Rules for apps");
     private readonly LineTab _suggested = new("Suggestions") { Selected = true };
     private readonly LineTab _noSuggestion = new("No suggestion");
@@ -714,7 +714,7 @@ internal sealed class GroupPicker : DrawnControl
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
         Font = Theme.Body;
-        Height = Px(32);
+        Size = new Size(Math.Max(Px(150), TextRenderer.MeasureText(All, Font).Width + Px(42)), Px(32));
         Cursor = Cursors.Hand;
         AccessibleRole = AccessibleRole.ComboBox;
         TabStop = true;

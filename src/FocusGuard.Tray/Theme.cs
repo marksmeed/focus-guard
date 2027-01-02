@@ -142,6 +142,9 @@ internal static class Theme
     }
 
     /// <summary>A coloured rounded pill with a dot and a word, e.g. "● Blocked".</summary>
+    /// <summary>How wide a pill with a dot is drawn.</summary>
+    public static int PillWidth(string text, Font font) => TextRenderer.MeasureText(text, font, Size.Empty, TextFormatFlags.NoPadding).Width + Px(30);
+
     public static void DrawPill(Graphics g, Rectangle bounds, Color fore, Color back, string text, Font font, bool dashed = false)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -150,6 +153,7 @@ internal static class Theme
         var w = size.Width + left + Px(dashed ? 10 : 8);
         var h = Math.Min(bounds.Height, size.Height + Px(10));
         var r = new Rectangle(bounds.X, bounds.Y + (bounds.Height - h) / 2, w, h);
+        if (r.Right > bounds.Right + 2) TextRenderer.CutOff?.Invoke(text);
         using (var path = Rounded(r, h / 2))
         using (var b = new SolidBrush(back))
         using (var edge = new Pen(fore) { DashStyle = DashStyle.Dash })

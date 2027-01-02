@@ -211,8 +211,8 @@ internal sealed class WeekGrid : DrawnControl
         for (var d = 0; d < 7; d++)
         {
             var y = HeaderHeight + d * rh;
-            TextRenderer.DrawText(g, Days[d].ToString()[..3], Theme.Body, new Rectangle(0, (int)y, LabelWidth - Px(6), (int)rh), Theme.Text,
-                TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
+            TextRenderer.DrawText(g, Days[d].ToString()[..3], Theme.Body, new Rectangle(0, (int)y, LabelWidth - Px(4), (int)rh), Theme.Text,
+                TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             for (var s = 0; s < Slots; s++)
             {
                 var r = new RectangleF(LabelWidth + s * cw, y, cw, rh);

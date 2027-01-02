@@ -109,7 +109,8 @@ internal static class TextRenderer
         Forms.TextRenderer.DrawText(g, text, font, bounds, colour, flags);
         if (CutOff is null || text.Length < 2) return;
         var wraps = flags.HasFlag(TextFormatFlags.WordBreak);
-        var needs = Forms.TextRenderer.MeasureText(g, text, font, wraps ? bounds.Size : Size.Empty, flags | TextFormatFlags.NoPadding);
+        // Text at a side keeps a little room there, and needs it too. Text in the middle doesn't.
+        var needs = Forms.TextRenderer.MeasureText(g, text, font, wraps ? bounds.Size : Size.Empty, wraps || flags.HasFlag(TextFormatFlags.HorizontalCenter) ? flags | TextFormatFlags.NoPadding : flags);
         if (wraps ? needs.Height > bounds.Height + 2 : needs.Width > bounds.Width + 2) CutOff(text);
     }
     public static void DrawText(Graphics g, string? text, Font font, Point at, Color colour) => Forms.TextRenderer.DrawText(g, Words.Tr(text), font, at, colour);
