@@ -59,6 +59,8 @@ public class WordsTests
     [InlineData("de", "We’ve checked the apps on this PC. 14 suggestions are ready for you to accept, and 2 apps are still unknown.", "Wir haben die Apps auf diesem PC geprüft. 14 Vorschläge warten darauf, dass du sie annimmst, und 2 Apps sind noch unbekannt.")]
     [InlineData("de", "Learning mode: 6 days left", "Kennenlernmodus: noch 6 Tage")]
     [InlineData("de", "Couldn't check: School websites, AI helpers, Homework websites.", "Nicht geprüft: Schul-Websites, KI-Helfer, Hausaufgaben-Websites.")]
+    [InlineData("de", "Updated just now: Known programs, App groups. Couldn't check: School websites, AI helpers, Homework websites.", "Gerade aktualisiert: Bekannte Programme, App-Gruppen. Nicht geprüft: Schul-Websites, KI-Helfer, Hausaufgaben-Websites.")]
+    [InlineData("es", "For 7 days, only what you’ve blocked or timed is closed.", "Durante 7 días solo se cierra lo que has bloqueado o tiene horario.")]
     [InlineData("de", "Otherwise it can be used at 09:00 today.", "Sonst kann es heute um 09:00 benutzt werden.")]
     [InlineData("it", "Otherwise it stays locked until 09:00 on Wednesday 30 December.", "Altrimenti resta bloccato fino a mercoledì 30 dicembre alle 09:00.")]
     [InlineData("fr", "Saturday 2 January at 09:53", "samedi 2 janvier, 09:53")]

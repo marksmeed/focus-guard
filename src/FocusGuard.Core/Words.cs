@@ -202,8 +202,6 @@ public sealed class WordList
         if (text.StartsWith("\u2022  ", StringComparison.Ordinal)) return Work(text.Substring(3), depth + 1) is { } point ? text.Substring(0, 3) + point : null; // "•  One of a few lines"
         if (HoursAndMinutes.Match(text) is { Success: true } wait && Work(wait.Groups[1].Value, depth + 1) is { } hours && Work(wait.Groups[2].Value, depth + 1) is { } minutes) return hours + " " + minutes;
         if (Pieces(text, " · ", depth, all: false) is { } pieces) return pieces;
-        // "School websites, AI helpers, Homework websites" is a list, not "{0} websites".
-        if (depth > 0 && text.IndexOf(", and ", StringComparison.Ordinal) < 0 && Pieces(text, ", ", depth, all: true) is { } list) return list;
         // One sentence first, then several, each by itself, then one with a full stop inside a value, such as a name.
         if (Made(text, depth, across: false) is { } one) return one;
         var several = Several(text, depth, Ends, all: false, out var found);
@@ -276,6 +274,8 @@ public sealed class WordList
             // "{0} on {1}" is for a day, and a few small words are only ours when there is something else of ours with them.
             if (sentence.Key is "{0} on {1}" or "on {0}" && Dates(got[got.Count - 1]) is null) continue;
             if (sentence.Key is "{0} for {1}" or "{0} of {1}" or "{0} from {1}" && !got.Any(g => !HasLetter(g) || Work(g, depth + 1) is not null)) continue;
+            // "School websites, AI helpers, Homework websites" is a list, not "{0} websites".
+            if (got[0].IndexOf(", ", StringComparison.Ordinal) > 0 && sentence.Key.StartsWith("{0} ", StringComparison.Ordinal) && sentence.Key.IndexOf(' ', 4) < 0) continue;
             // "25 Dec to 3 Jan", but not "ready for you to accept".
             if (sentence.Key == "{0} to {1}" && got.Any(g => HasLetter(g) && Dates(g) is null)) continue;
             // "Learning mode: 6 days left" is a name and then "6 days left".

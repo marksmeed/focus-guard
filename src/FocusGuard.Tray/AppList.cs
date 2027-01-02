@@ -33,7 +33,7 @@ internal sealed class AppList : UserControl
     private static readonly int TallRow = Px(64);
     internal static readonly int CheckSize = Px(18);
     // Wide enough for the longest one in this language.
-    private readonly int PillWidth = new[] { "Suggested: Always allowed", "Suggested: Utilities" }
+    private readonly int PillWidth = new[] { "Suggested: Always allowed", $"Suggested: {Words.Tr("Utilities")}" }
         .Max(text => Math.Max(Px(170), TextRenderer.MeasureText(text, Theme.Hint, Size.Empty, TextFormatFlags.NoPadding).Width + Px(24)));
     private static readonly int MenuWidth = Px(40);
 
