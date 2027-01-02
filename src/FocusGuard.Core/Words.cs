@@ -268,6 +268,8 @@ public sealed class WordList
             if (!across && got.Any(g => Ends.IsMatch(g))) continue;
             // A name by itself, such as "Command and Conquer", isn't a list.
             if (depth == 0 && sentence.Key == "{0} and {1}" && got.Any(g => Work(g, 1) is null)) continue;
+            // A list of names, not any sentence with "and" in it.
+            if (sentence.Key is "{0} and {1}" or "{0}, {1} and {2}" && got.Any(g => char.IsLower(g[0]) && Work(g, depth + 1) is null && g.IndexOf('.') < 0)) continue;
             // "{0} on {1}" is for a day, and a few small words are only ours when there is something else of ours with them.
             if (sentence.Key is "{0} on {1}" or "on {0}" && Dates(got[got.Count - 1]) is null) continue;
             if (sentence.Key is "{0} for {1}" or "{0} of {1}" or "{0} from {1}" or "{0} to {1}" && !got.Any(g => !HasLetter(g) || Work(g, depth + 1) is not null)) continue;

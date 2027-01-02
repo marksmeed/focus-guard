@@ -96,8 +96,6 @@ SCRIPT_WORDS = ["Version {0} · about {1} MB · Windows 10 and 11 · Free", "Pla
     "Thank you, your message has been sent. I will reply by email.", "Sorry, your message didn’t send. Please try again.",
     # What contact.php can answer.
     "Please add your email address so that I can reply.", "Please write a message first.", "Sorry, that is a lot of messages in one hour. Please try again later.", "Sorry, your message didn’t save. Please try again."]
-# Only on the pages in other languages.
-PC_IN_ENGLISH = "The Windows app is in English for now. The parent app for your phone is in your language."
 
 # What the download and help pages say about the signature: first before the signed wording is switched on, then after.
 SIGNED = False  # True once Mark has read the publisher's name in Windows' own question.
@@ -158,8 +156,6 @@ def page(file, title, desc, body, lang="en"):
     facts = f'<script type="application/ld+json">{FACTS}</script>\n' if file == "index.html" else ""
     nav = "".join(f'<a href="/{f}"{" aria-current=page" if f == file else ""}>{t}</a>' for f, t in NAV if lang == "en" or f not in ONLY_ENGLISH)
     others = "" if file in ONLY_ENGLISH else "".join(f'\n<link rel="alternate" hreflang="{l}" href="{url(file, l)}">' for l in LANGUAGES) + f'\n<link rel="alternate" hreflang="x-default" href="{url(file)}">'
-    if lang != "en" and file in ("index.html", "download.html"):
-        body = re.sub(r'(<ul class="(?:ticks|reqs)">.*?</ul>)', lambda m: f'{m[1]}<p class="in-english">{PC_IN_ENGLISH}</p>', body, count=1)
     return f'''<!DOCTYPE html>
 <html lang="en-GB">
 <head>

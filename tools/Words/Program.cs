@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using FocusGuard.WordsTool;
 
@@ -38,6 +39,18 @@ foreach (var (words, folders) in new[] { ("FocusGuard.Core", new[] { "FocusGuard
         missing++;
         Console.WriteLine($"{text.First().File}:{text.First().Line}: no words in {string.Join(", ", without)} for: {text.Key}");
     }
+}
+
+// What the app says about programs it knows is in the list of programs, sentence by sentence.
+var about = Directory.GetFiles(Path_("src", "FocusGuard.Core", "Words"), "*.txt").ToDictionary(f => Path.GetFileNameWithoutExtension(f), English);
+using var known = JsonDocument.Parse(File.ReadAllText(Path_("src", "FocusGuard.Core", "known-programs.json")));
+foreach (var sentence in known.RootElement.GetProperty("guide").EnumerateArray().SelectMany(p => new[] { "what", "why", "after" }.Where(n => p.TryGetProperty(n, out _)).Select(n => p.GetProperty(n).GetString()!))
+             .SelectMany(t => Regex.Split(t, @"(?<=[.!?])\s+(?=[A-Z])")).Distinct())
+{
+    var without = about.Where(f => !f.Value.Contains(sentence) && !f.Value.Contains(sentence.TrimEnd('.'))).Select(f => f.Key).Order().ToList();
+    if (without.Count == 0) continue;
+    missing++;
+    Console.WriteLine($"known-programs.json: no words in {string.Join(", ", without)} for: {sentence}");
 }
 Console.WriteLine(missing == 0 ? "Every text has its words in every language." : $"{missing} texts have no words. Add them to Words/*.txt, or to tools/Words/not-shown.txt if nobody sees them (docs/languages.md).");
 return missing == 0 ? 0 : 1;

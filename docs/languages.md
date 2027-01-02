@@ -29,7 +29,7 @@ Every new or changed English text needs its words in all six files in `src/Focus
 - `{0?app|apps}` chooses by the number in `{0}`. Polish has three: 1, 2 to 4, and 5 or more.
 - When one English word needs two meanings, the code can say `Done||button`. The part after `||` is never shown.
 
-`dotnet run --project tools/Words` finds texts without words, and GitHub runs it too. A text nobody sees, such as the name of a file, goes in `tools/Words/not-shown.txt`.
+`dotnet run --project tools/Words` finds texts without words, and GitHub runs it too. It also reads what `known-programs.json` says about each program, sentence by sentence. A program that reaches a PC later, with an update of that list, shows in English until the next version. A text nobody sees, such as the name of a file, goes in `tools/Words/not-shown.txt`.
 
 ## Tone
 

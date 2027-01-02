@@ -1585,7 +1585,7 @@ internal sealed class ParentForm : ChromeForm
                 if (row.SizeType != SizeType.Absolute || row.Height == 0 || Words(card) is not { } words) continue;
                 // Not its Height, which can be far too much before the page is first laid out, and the page would stay that long.
                 var usual = (int)row.Height - added.GetValueOrDefault(row);
-                var more = Math.Max(0, Tall(words) + words.Margin.Top + card.Padding.Vertical + card.Margin.Vertical - usual);
+                var more = Math.Max(0, Tall(words) + words.Margin.Vertical + card.Padding.Vertical + card.Margin.Vertical - usual);
                 if ((int)row.Height != usual + more) PlaceAgain(page);
                 (added[row], row.Height) = (more, usual + more);
             }
@@ -3092,14 +3092,16 @@ internal sealed class ParentForm : ChromeForm
         protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Resize(); Invalidate(); }
 
         // The space beside the text and after the pill: as designed, for a narrow window, and for a narrow window with long words.
-        private static readonly (int Beside, int After)[] Spaces = { (32, 8), (18, 5), (8, 4) };
+        // Last in smaller letters too.
+        private static readonly (int Beside, int After)[] Spaces = { (32, 8), (18, 5), (8, 4), (8, 4) };
+        private static Font FontFor(int space) => space == 3 ? Theme.Hint : Theme.Body;
         private int _space;
 
         /// <summary>Gives a row of pills less space beside their words when it is too narrow for them.</summary>
         public static void Fit(IReadOnlyCollection<FilterPill> row, int room, int other = 0)
         {
-            int Needed(int space) => row.Sum(p => TextRenderer.MeasureText(p.Text, Theme.Body).Width + Px(Spaces[space].Beside) + Px(Spaces[space].After));
-            var space = Needed(0) + other <= room ? 0 : Needed(1) <= room ? 1 : 2;
+            int Needed(int space) => row.Sum(p => TextRenderer.MeasureText(p.Text, FontFor(space)).Width + Px(Spaces[space].Beside) + Px(Spaces[space].After));
+            var space = Needed(0) + other <= room ? 0 : Needed(1) <= room ? 1 : Needed(2) <= room ? 2 : 3;
             foreach (var pill in row)
             {
                 if (pill._space == space) continue;
@@ -3110,7 +3112,7 @@ internal sealed class ParentForm : ChromeForm
             }
         }
 
-        private new void Resize() => Width = TextRenderer.MeasureText(Text, Theme.Body).Width + Px(Spaces[_space].Beside);
+        private new void Resize() => Width = TextRenderer.MeasureText(Text, FontFor(_space)).Width + Px(Spaces[_space].Beside);
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -3122,7 +3124,7 @@ internal sealed class ParentForm : ChromeForm
             using var pen = new Pen(_selected ? Theme.Accent : Theme.Border);
             g.FillPath(fill, path);
             g.DrawPath(pen, path);
-            TextRenderer.DrawText(g, Text, Theme.Body, ClientRectangle, _selected ? Color.White : Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            TextRenderer.DrawText(g, Text, FontFor(_space), ClientRectangle, _selected ? Color.White : Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
     }
 

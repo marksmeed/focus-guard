@@ -1546,7 +1546,7 @@ Start learning…
 Blocked (stricter)
 = Zablokowane (surowiej)
 Anything not on a list is closed.
-= Wszystko, czego nie ma na liście, jest zamykane.
+= Wszystko spoza listy jest zamykane.
 Best once you've sorted the apps.
 = Najlepsze po posortowaniu aplikacji.
 Allowed, except apps I block
@@ -4674,7 +4674,7 @@ The most extra time your child can earn in one day.
 What the extra time is for
 = Na co jest dodatkowy czas
 Ask me each time
-= Pytaj mnie za każdym razem
+= Pytaj mnie zawsze
 A request comes to your phone and this panel, and you say yes.
 = Prośba przychodzi na telefon i do tego panelu, a ty się zgadzasz.
 Give it straight away
@@ -5857,3 +5857,229 @@ closed
 = {0}: otwarcie
 {0} opens
 = {0}: otwarcie
+Controls the sound on this PC.
+= Steruje dźwiękiem na tym komputerze.
+It came with the PC.
+= Był na komputerze od początku.
+Sets up Dolby sound for headphones and speakers.
+= Ustawia dźwięk Dolby w słuchawkach i głośnikach.
+Changes the sound and microphone settings on this PC.
+= Zmienia ustawienia dźwięku i mikrofonu na tym komputerze.
+Improves the sound on this PC.
+= Poprawia dźwięk na tym komputerze.
+Controls the sound effects on this PC.
+= Steruje efektami dźwiękowymi na tym komputerze.
+HP’s protection against viruses and unsafe attachments.
+= Ochrona HP przed wirusami i niebezpiecznymi załącznikami.
+Finds and fixes problems on an HP PC.
+= Znajduje i rozwiązuje problemy z komputerem HP.
+Makes the special keys on an HP laptop work.
+= Dzięki niemu działają klawisze specjalne laptopa HP.
+Tests the parts inside an HP PC.
+= Sprawdza podzespoły komputera HP.
+Prints, scans and looks after HP printers and PCs.
+= Drukuje, skanuje i dba o drukarki i komputery HP.
+Prints and scans with an HP printer.
+= Drukuje i skanuje za pomocą drukarki HP.
+Fixes problems with an HP printer or scanner.
+= Rozwiązuje problemy z drukarką lub skanerem HP.
+Sends photos, files and links between this PC and a phone.
+= Przesyła zdjęcia, pliki i linki między komputerem a telefonem.
+It can show text messages too.
+= Może też pokazywać SMS-y.
+Keep it if somebody uses it.
+= Zostaw go, jeśli ktoś z niego korzysta.
+Controls the speed and lights on an HP gaming PC.
+= Steruje wydajnością i podświetleniem komputera HP do gier.
+It can also open games and play them online.
+= Może też otwierać gry i uruchamiać je przez internet.
+Checks a Dell PC for faults and problems.
+= Sprawdza, czy komputer Dell nie ma usterek i problemów.
+Keeps the software on a Dell PC up to date.
+= Aktualizuje oprogramowanie komputera Dell.
+Changes the settings of Dell screens, keyboards, mice and webcams.
+= Zmienia ustawienia monitorów, klawiatur, myszy i kamer Dell.
+Downloads software bought with a Dell PC.
+= Pobiera oprogramowanie kupione razem z komputerem Dell.
+Brings Dell’s own apps and settings together in one place.
+= Zbiera aplikacje i ustawienia Dell w jednym miejscu.
+Updates a Lenovo PC and changes its settings.
+= Aktualizuje komputer Lenovo i zmienia jego ustawienia.
+Controls fans, lights and speed on ASUS gaming PCs.
+= Steruje wentylatorami, podświetleniem i wydajnością komputerów ASUS do gier.
+It can also start games, which keep their own rules.
+= Może też uruchamiać gry, które zachowują własne zasady.
+Checks an ASUS PC for problems, updates it and changes its settings.
+= Sprawdza komputer ASUS, aktualizuje go i zmienia jego ustawienia.
+Arranges windows across the screens of an ASUS PC.
+= Układa okna na ekranach komputera ASUS.
+Checks an Acer PC for problems and updates it.
+= Sprawdza komputer Acer i aktualizuje go.
+Quick switches for the settings used most on an Acer PC.
+= Szybki dostęp do najczęściej używanych ustawień komputera Acer.
+Runs the NVIDIA graphics in this PC and keeps it up to date.
+= Obsługuje kartę graficzną NVIDIA w tym komputerze i aktualizuje ją.
+Changes the screen and graphics settings on this PC.
+= Zmienia ustawienia ekranu i grafiki na tym komputerze.
+Changes the graphics settings on this PC.
+= Zmienia ustawienia grafiki na tym komputerze.
+Shows whether Intel’s management features are switched on in this PC.
+= Pokazuje, czy funkcje zarządzania Intel są włączone na tym komputerze.
+Finds updates for the Intel parts in this PC.
+= Znajduje aktualizacje dla podzespołów Intel w tym komputerze.
+Changes the settings of Logitech mice, keyboards and webcams.
+= Zmienia ustawienia myszy, klawiatur i kamer Logitech.
+Changes the settings and lights of Logitech gaming mice, keyboards and headsets.
+= Zmienia ustawienia i podświetlenie myszy, klawiatur i słuchawek Logitech do gier.
+Controls lights, fans and Corsair keyboards and mice.
+= Steruje podświetleniem, wentylatorami oraz klawiaturami i myszami Corsair.
+Opens games, finds game deals and speeds the PC up for games.
+= Otwiera gry, znajduje promocje i przyspiesza komputer do gier.
+Changes the settings and lights of Razer mice, keyboards and headsets.
+= Zmienia ustawienia i podświetlenie myszy, klawiatur i słuchawek Razer.
+Changes the sound for games and chat, and records clips of games.
+= Zmienia dźwięk gier i rozmów oraz nagrywa fragmenty gier.
+Takes pictures of the screen.
+= Robi zrzuty ekranu.
+The calculator that comes with Windows.
+= Kalkulator z systemu Windows.
+A simple notepad that comes with Windows.
+= Prosty notatnik z systemu Windows.
+A simple drawing app that comes with Windows.
+= Prosta aplikacja do rysowania z systemu Windows.
+Alarms, timers and a clock.
+= Alarmy, minutniki i zegar.
+It comes with Windows.
+= Jest częścią systemu Windows.
+Short notes and reminders on the desktop.
+= Krótkie notatki i przypomnienia na pulpicie.
+Opens and edits the photos on this PC.
+= Otwiera i edytuje zdjęcia na tym komputerze.
+Takes photos and videos with the PC’s camera.
+= Robi zdjęcia i filmy kamerą komputera.
+Records sound with the PC’s microphone.
+= Nagrywa dźwięk mikrofonem komputera.
+Plays the music and videos saved on this PC.
+= Odtwarza muzykę i filmy zapisane na tym komputerze.
+Plays films and TV programmes bought from Microsoft.
+= Odtwarza filmy i programy telewizyjne kupione w Microsoft.
+Shows a phone’s messages, calls and notifications on this PC.
+= Pokazuje na tym komputerze wiadomości, połączenia i powiadomienia z telefonu.
+Email and calendar from Microsoft.
+= Poczta i kalendarz firmy Microsoft.
+Microsoft ended it in 2024, so it can no longer send or receive email.
+= Microsoft zakończył jego działanie w 2024 roku, więc nie może już wysyłać ani odbierać poczty.
+New Outlook replaces it.
+= Zastępuje go nowy Outlook.
+Lists, tasks and reminders.
+= Listy, zadania i przypomnienia.
+A shared drawing board, often used in lessons and meetings.
+= Wspólna tablica, często używana na lekcjach i spotkaniach.
+Microsoft’s AI assistant.
+= Asystent AI firmy Microsoft.
+Microsoft’s help for problems with Windows.
+= Pomoc Microsoft w problemach z systemem Windows.
+Sends Microsoft problems and ideas about Windows.
+= Wysyła do Microsoft problemy i pomysły dotyczące systemu Windows.
+Weather forecasts from Microsoft.
+= Prognoza pogody od Microsoft.
+News stories chosen by Microsoft.
+= Wiadomości wybrane przez Microsoft.
+Maps and directions from Microsoft.
+= Mapy i trasy od Microsoft.
+Microsoft stopped supporting it in 2025.
+= Microsoft nie wspiera go od 2025 roku.
+Maps on a website do the same.
+= Mapy na stronie internetowej robią to samo.
+Records games and chats with Xbox friends while a game is open.
+= Nagrywa gry i umożliwia rozmowy ze znajomymi z Xbox podczas gry.
+Makes the PC click and type by itself.
+= Sprawia, że komputer sam klika i pisze.
+Runs typed commands.
+= Wykonuje wpisane polecenia.
+Someone who knows how can change the PC with it.
+= Ktoś, kto się zna, może dzięki niemu zmieniać komputer.
+Lets someone else see and control this PC to help fix it.
+= Pozwala komuś innemu widzieć ten komputer i sterować nim, aby pomóc w naprawie.
+Makes and edits videos.
+= Tworzy i edytuje filmy.
+Keep it if somebody edits videos with it.
+= Zostaw go, jeśli ktoś edytuje nim filmy.
+Plays music and podcasts.
+= Odtwarza muzykę i podcasty.
+Keeps photos and files the same on this PC and an iPhone.
+= Utrzymuje te same zdjęcia i pliki na komputerze i iPhonie.
+Plays music, films and TV programmes from Apple.
+= Odtwarza muzykę, filmy i programy telewizyjne od Apple.
+Keep it if somebody plays music with it, or backs up an iPhone to this PC.
+= Zostaw go, jeśli ktoś słucha nim muzyki albo zapisuje kopie iPhone’a na tym komputerze.
+Runs Linux, another operating system, inside Windows.
+= Uruchamia Linuksa, inny system operacyjny, wewnątrz Windows.
+Other programs can run in it.
+= Mogą w nim działać inne programy.
+Shows pop-up messages from Wondershare, which makes the Filmora video editor.
+= Pokazuje wyskakujące komunikaty firmy Wondershare, twórcy edytora wideo Filmora.
+You don’t need it unless you use a Wondershare app.
+= Nie jest potrzebny, chyba że używasz aplikacji Wondershare.
+An old video player from Apple.
+= Stary odtwarzacz wideo firmy Apple.
+Apple no longer supports it, and Windows can play most videos without it.
+= Apple już go nie wspiera, a Windows odtworzy większość filmów bez niego.
+Used to play videos and games on websites.
+= Dawniej służył do filmów i gier na stronach internetowych.
+Adobe stopped supporting it at the end of 2020.
+= Adobe nie wspiera go od końca 2020 roku.
+Warns about unsafe websites and downloads in the browser.
+= Ostrzega w przeglądarce przed niebezpiecznymi stronami i plikami.
+Keep it if you like the warnings.
+= Zostaw go, jeśli lubisz te ostrzeżenia.
+A drawing app from Microsoft for 3D models and pictures.
+= Aplikacja Microsoft do rysowania modeli 3D i obrazków.
+Microsoft no longer offers it.
+= Microsoft już go nie oferuje.
+Paint does ordinary pictures.
+= Do zwykłych obrazków wystarczy Paint.
+Plays the videos and music saved on this PC.
+= Odtwarza filmy i muzykę zapisane na tym komputerze.
+It can play from the internet too.
+= Może też odtwarzać z internetu.
+Makes and opens databases, which keep lists of information.
+= Tworzy i otwiera bazy danych, czyli listy informacji.
+It comes with Microsoft Office.
+= Jest częścią pakietu Microsoft Office.
+Makes leaflets, cards and posters.
+= Tworzy ulotki, kartki i plakaty.
+Plans the steps, dates and people of a big piece of work.
+= Planuje etapy, terminy i osoby w dużym projekcie.
+Draws diagrams, such as flow charts and floor plans.
+= Rysuje diagramy, takie jak schematy i plany pomieszczeń.
+Messages, calls and online meetings, mostly for work.
+= Wiadomości, rozmowy i spotkania online, głównie do pracy.
+A background part of Microsoft OneNote.
+= Część programu Microsoft OneNote działająca w tle.
+It puts pages and pictures of the screen into notes.
+= Dodaje do notatek strony i zrzuty ekranu.
+A background part of Microsoft Office.
+= Część pakietu Microsoft Office działająca w tle.
+It runs the smart features inside Word, Excel and the other Office apps.
+= Obsługuje inteligentne funkcje Worda, Excela i innych aplikacji Office.
+It helps the Office apps work with the rest of Windows.
+= Pomaga aplikacjom Office współpracować z resztą systemu Windows.
+Turns print files into PDF documents.
+= Zamienia pliki wydruku w dokumenty PDF.
+It comes with Adobe Acrobat.
+= Jest częścią programu Adobe Acrobat.
+Email kept only in this app will be lost.
+= Wiadomości zapisane tylko w tej aplikacji zostaną utracone.
+Export it first, or bring it into new Outlook.
+= Najpierw je wyeksportuj albo przenieś do nowego Outlooka.
+Its pop-up messages will stop.
+= Jego wyskakujące komunikaty znikną.
+Other Wondershare apps stay on this PC.
+= Inne aplikacje Wondershare zostaną na tym komputerze.
+Its warnings in the browser will stop.
+= Jego ostrzeżenia w przeglądarce znikną.
+Antivirus on this PC stays.
+= Program antywirusowy na tym komputerze zostanie.
+It can’t be downloaded from the Microsoft Store again.
+= Nie da się go ponownie pobrać z Microsoft Store.

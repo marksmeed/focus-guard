@@ -2084,7 +2084,7 @@ Nothing needs stopping at the moment.
 This window will close and open again in about a minute.
 = Bu pencere kapanacak ve yaklaşık bir dakika sonra yeniden açılacak.
 Copy times from…
-= Saatleri şuradan kopyala…
+= Saatleri kopyala…
 No limit
 = Sınır yok
 Same
@@ -5857,3 +5857,229 @@ closed
 = {0} açılıyor
 {0} opens
 = {0} açılıyor
+Controls the sound on this PC.
+= Bu bilgisayarın sesini yönetir.
+It came with the PC.
+= Bilgisayarla birlikte geldi.
+Sets up Dolby sound for headphones and speakers.
+= Kulaklık ve hoparlörler için Dolby sesini ayarlar.
+Changes the sound and microphone settings on this PC.
+= Bu bilgisayarın ses ve mikrofon ayarlarını değiştirir.
+Improves the sound on this PC.
+= Bu bilgisayarın sesini iyileştirir.
+Controls the sound effects on this PC.
+= Bu bilgisayarın ses efektlerini yönetir.
+HP’s protection against viruses and unsafe attachments.
+= HP’nin virüslere ve güvenli olmayan eklere karşı koruması.
+Finds and fixes problems on an HP PC.
+= HP bilgisayardaki sorunları bulup giderir.
+Makes the special keys on an HP laptop work.
+= HP dizüstü bilgisayarın özel tuşlarını çalıştırır.
+Tests the parts inside an HP PC.
+= HP bilgisayarın parçalarını test eder.
+Prints, scans and looks after HP printers and PCs.
+= Yazdırır, tarar, HP yazıcı ve bilgisayarların bakımını yapar.
+Prints and scans with an HP printer.
+= HP yazıcıyla yazdırır ve tarar.
+Fixes problems with an HP printer or scanner.
+= HP yazıcı veya tarayıcı sorunlarını giderir.
+Sends photos, files and links between this PC and a phone.
+= Bu bilgisayarla telefon arasında fotoğraf, dosya ve bağlantı gönderir.
+It can show text messages too.
+= Kısa mesajları da gösterebilir.
+Keep it if somebody uses it.
+= Kullanan varsa kalsın.
+Controls the speed and lights on an HP gaming PC.
+= HP oyun bilgisayarının hızını ve ışıklarını yönetir.
+It can also open games and play them online.
+= Oyunları açıp çevrimiçi oynatabilir de.
+Checks a Dell PC for faults and problems.
+= Dell bilgisayarda arıza ve sorun arar.
+Keeps the software on a Dell PC up to date.
+= Dell bilgisayardaki yazılımları güncel tutar.
+Changes the settings of Dell screens, keyboards, mice and webcams.
+= Dell ekran, klavye, fare ve web kameralarının ayarlarını değiştirir.
+Downloads software bought with a Dell PC.
+= Dell bilgisayarla satın alınan yazılımları indirir.
+Brings Dell’s own apps and settings together in one place.
+= Dell’in uygulama ve ayarlarını tek yerde toplar.
+Updates a Lenovo PC and changes its settings.
+= Lenovo bilgisayarı günceller ve ayarlarını değiştirir.
+Controls fans, lights and speed on ASUS gaming PCs.
+= ASUS oyun bilgisayarlarının fan, ışık ve hızını yönetir.
+It can also start games, which keep their own rules.
+= Oyun da başlatabilir, oyunların kendi kuralları geçerli kalır.
+Checks an ASUS PC for problems, updates it and changes its settings.
+= ASUS bilgisayarda sorun arar, onu günceller ve ayarlarını değiştirir.
+Arranges windows across the screens of an ASUS PC.
+= Pencereleri ASUS bilgisayarın ekranlarına yerleştirir.
+Checks an Acer PC for problems and updates it.
+= Acer bilgisayarda sorun arar ve onu günceller.
+Quick switches for the settings used most on an Acer PC.
+= Acer bilgisayarda en çok kullanılan ayarlar için hızlı düğmeler.
+Runs the NVIDIA graphics in this PC and keeps it up to date.
+= Bu bilgisayardaki NVIDIA ekran kartını çalıştırır ve güncel tutar.
+Changes the screen and graphics settings on this PC.
+= Bu bilgisayarın ekran ve grafik ayarlarını değiştirir.
+Changes the graphics settings on this PC.
+= Bu bilgisayarın grafik ayarlarını değiştirir.
+Shows whether Intel’s management features are switched on in this PC.
+= Intel’in yönetim özelliklerinin bu bilgisayarda açık olup olmadığını gösterir.
+Finds updates for the Intel parts in this PC.
+= Bu bilgisayardaki Intel parçaları için güncelleme bulur.
+Changes the settings of Logitech mice, keyboards and webcams.
+= Logitech fare, klavye ve web kameralarının ayarlarını değiştirir.
+Changes the settings and lights of Logitech gaming mice, keyboards and headsets.
+= Logitech oyuncu fare, klavye ve kulaklıklarının ayar ve ışıklarını değiştirir.
+Controls lights, fans and Corsair keyboards and mice.
+= Işıkları, fanları, Corsair klavye ve fareleri yönetir.
+Opens games, finds game deals and speeds the PC up for games.
+= Oyun açar, oyun fırsatları bulur ve bilgisayarı oyun için hızlandırır.
+Changes the settings and lights of Razer mice, keyboards and headsets.
+= Razer fare, klavye ve kulaklıklarının ayar ve ışıklarını değiştirir.
+Changes the sound for games and chat, and records clips of games.
+= Oyun ve sohbet sesini ayarlar, oyunlardan klip kaydeder.
+Takes pictures of the screen.
+= Ekran görüntüsü alır.
+The calculator that comes with Windows.
+= Windows ile gelen hesap makinesi.
+A simple notepad that comes with Windows.
+= Windows ile gelen basit bir not defteri.
+A simple drawing app that comes with Windows.
+= Windows ile gelen basit bir çizim uygulaması.
+Alarms, timers and a clock.
+= Alarmlar, zamanlayıcılar ve saat.
+It comes with Windows.
+= Windows ile gelir.
+Short notes and reminders on the desktop.
+= Masaüstünde kısa notlar ve hatırlatmalar.
+Opens and edits the photos on this PC.
+= Bu bilgisayardaki fotoğrafları açar ve düzenler.
+Takes photos and videos with the PC’s camera.
+= Bilgisayarın kamerasıyla fotoğraf ve video çeker.
+Records sound with the PC’s microphone.
+= Bilgisayarın mikrofonuyla ses kaydeder.
+Plays the music and videos saved on this PC.
+= Bu bilgisayarda kayıtlı müzik ve videoları oynatır.
+Plays films and TV programmes bought from Microsoft.
+= Microsoft’tan satın alınan film ve dizileri oynatır.
+Shows a phone’s messages, calls and notifications on this PC.
+= Telefonun mesaj, arama ve bildirimlerini bu bilgisayarda gösterir.
+Email and calendar from Microsoft.
+= Microsoft’un e-posta ve takvimi.
+Microsoft ended it in 2024, so it can no longer send or receive email.
+= Microsoft 2024’te sonlandırdı, bu yüzden artık e-posta gönderip alamaz.
+New Outlook replaces it.
+= Yerini yeni Outlook aldı.
+Lists, tasks and reminders.
+= Listeler, görevler ve hatırlatmalar.
+A shared drawing board, often used in lessons and meetings.
+= Ders ve toplantılarda sık kullanılan ortak bir çizim tahtası.
+Microsoft’s AI assistant.
+= Microsoft’un yapay zekâ yardımcısı.
+Microsoft’s help for problems with Windows.
+= Windows sorunları için Microsoft’un yardımı.
+Sends Microsoft problems and ideas about Windows.
+= Windows ile ilgili sorun ve fikirleri Microsoft’a gönderir.
+Weather forecasts from Microsoft.
+= Microsoft’tan hava tahminleri.
+News stories chosen by Microsoft.
+= Microsoft’un seçtiği haberler.
+Maps and directions from Microsoft.
+= Microsoft’un haritaları ve yol tarifleri.
+Microsoft stopped supporting it in 2025.
+= Microsoft 2025’te desteğini bitirdi.
+Maps on a website do the same.
+= Bir sitedeki haritalar da aynı işi görür.
+Records games and chats with Xbox friends while a game is open.
+= Oyun açıkken oyunu kaydeder ve Xbox arkadaşlarıyla sohbet sağlar.
+Makes the PC click and type by itself.
+= Bilgisayarın kendi kendine tıklayıp yazmasını sağlar.
+Runs typed commands.
+= Yazılan komutları çalıştırır.
+Someone who knows how can change the PC with it.
+= Bilen biri bununla bilgisayarda değişiklik yapabilir.
+Lets someone else see and control this PC to help fix it.
+= Yardım etmek isteyen birinin bu bilgisayarı görüp yönetmesini sağlar.
+Makes and edits videos.
+= Video yapar ve düzenler.
+Keep it if somebody edits videos with it.
+= Bununla video düzenleyen varsa kalsın.
+Plays music and podcasts.
+= Müzik ve podcast çalar.
+Keeps photos and files the same on this PC and an iPhone.
+= Fotoğraf ve dosyaları bu bilgisayarla iPhone’da aynı tutar.
+Plays music, films and TV programmes from Apple.
+= Apple’ın müzik, film ve dizilerini oynatır.
+Keep it if somebody plays music with it, or backs up an iPhone to this PC.
+= Bununla müzik dinleyen ya da iPhone’unu bu bilgisayara yedekleyen varsa kalsın.
+Runs Linux, another operating system, inside Windows.
+= Başka bir işletim sistemi olan Linux’u Windows içinde çalıştırır.
+Other programs can run in it.
+= İçinde başka programlar çalışabilir.
+Shows pop-up messages from Wondershare, which makes the Filmora video editor.
+= Filmora video düzenleyicisinin yapımcısı Wondershare’in açılır mesajlarını gösterir.
+You don’t need it unless you use a Wondershare app.
+= Bir Wondershare uygulaması kullanmıyorsanız gerekmez.
+An old video player from Apple.
+= Apple’ın eski bir video oynatıcısı.
+Apple no longer supports it, and Windows can play most videos without it.
+= Apple artık desteklemiyor ve Windows çoğu videoyu onsuz oynatabilir.
+Used to play videos and games on websites.
+= Eskiden sitelerdeki video ve oyunlar için kullanılırdı.
+Adobe stopped supporting it at the end of 2020.
+= Adobe 2020 sonunda desteğini bitirdi.
+Warns about unsafe websites and downloads in the browser.
+= Tarayıcıda güvenli olmayan site ve indirmelere karşı uyarır.
+Keep it if you like the warnings.
+= Uyarıları beğeniyorsanız kalsın.
+A drawing app from Microsoft for 3D models and pictures.
+= Microsoft’un 3B model ve resimler için çizim uygulaması.
+Microsoft no longer offers it.
+= Microsoft artık sunmuyor.
+Paint does ordinary pictures.
+= Sıradan resimler için Paint yeter.
+Plays the videos and music saved on this PC.
+= Bu bilgisayarda kayıtlı video ve müzikleri oynatır.
+It can play from the internet too.
+= İnternetten de oynatabilir.
+Makes and opens databases, which keep lists of information.
+= Bilgi listeleri tutan veritabanlarını oluşturur ve açar.
+It comes with Microsoft Office.
+= Microsoft Office ile gelir.
+Makes leaflets, cards and posters.
+= Broşür, kart ve afiş hazırlar.
+Plans the steps, dates and people of a big piece of work.
+= Büyük bir işin adımlarını, tarihlerini ve kişilerini planlar.
+Draws diagrams, such as flow charts and floor plans.
+= Akış şeması ve kat planı gibi şemalar çizer.
+Messages, calls and online meetings, mostly for work.
+= Çoğunlukla iş için mesaj, arama ve çevrimiçi toplantılar.
+A background part of Microsoft OneNote.
+= Microsoft OneNote’un arka planda çalışan bir parçası.
+It puts pages and pictures of the screen into notes.
+= Sayfaları ve ekran görüntülerini notlara ekler.
+A background part of Microsoft Office.
+= Microsoft Office’in arka planda çalışan bir parçası.
+It runs the smart features inside Word, Excel and the other Office apps.
+= Word, Excel ve diğer Office uygulamalarındaki akıllı özellikleri çalıştırır.
+It helps the Office apps work with the rest of Windows.
+= Office uygulamalarının Windows’un geri kalanıyla çalışmasına yardım eder.
+Turns print files into PDF documents.
+= Yazdırma dosyalarını PDF belgelerine dönüştürür.
+It comes with Adobe Acrobat.
+= Adobe Acrobat ile gelir.
+Email kept only in this app will be lost.
+= Yalnızca bu uygulamada duran e-postalar kaybolur.
+Export it first, or bring it into new Outlook.
+= Önce dışa aktarın ya da yeni Outlook’a taşıyın.
+Its pop-up messages will stop.
+= Açılır mesajları kesilir.
+Other Wondershare apps stay on this PC.
+= Diğer Wondershare uygulamaları bu bilgisayarda kalır.
+Its warnings in the browser will stop.
+= Tarayıcıdaki uyarıları kesilir.
+Antivirus on this PC stays.
+= Bu bilgisayardaki virüsten koruma kalır.
+It can’t be downloaded from the Microsoft Store again.
+= Microsoft Store’dan yeniden indirilemez.

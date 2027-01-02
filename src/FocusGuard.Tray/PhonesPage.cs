@@ -24,6 +24,7 @@ internal sealed class PhonesPage : UserControl
     private readonly FlatButton _stopSharing = new("Stop sharing", FlatButton.Kind.Danger) { Anchor = AnchorStyles.Right };
     private List<string> _sharedWith = new();
     private PhoneOffer? _offer;
+    private Action? _fit;
     private List<PhoneSummary>? _phones;
 
     public PhonesPage(Func<IpcRequest, Task<IpcResponse>> ask, Action<bool, string?> say)
@@ -44,7 +45,6 @@ internal sealed class PhonesPage : UserControl
         text.Controls.AddRange(new Control[] { _heading, _steps, _expires, buttons });
         text.Layout += (_, _) => _steps.MaximumSize = _expires.MaximumSize = new Size(Math.Max(Px(200), text.ClientSize.Width - Px(12)), 0);
         var connectCard = new Card { Dock = DockStyle.Fill, Padding = PxPad(16, 14, 16, 12), Margin = PxPad(0, 0, 0, 12) };
-        text.Layout += (_, _) => Fit(1, text, connectCard, _offer is null ? 160 : 290);
         connectCard.Controls.Add(text);
         connectCard.Controls.Add(_qr);
 
@@ -63,7 +63,6 @@ internal sealed class PhonesPage : UserControl
         shareWords.Controls.Add(Theme.Label("One set of rules", Theme.CardTitle));
         shareWords.Controls.Add(_shareText);
         shareWords.Layout += (_, _) => _shareText.MaximumSize = new Size(Math.Max(Px(200), shareWords.ClientSize.Width - Px(12)), 0);
-        shareWords.Layout += (_, _) => { if (_shareCard.Visible) Fit(3, shareWords, _shareCard, 118); };
         share.Controls.Add(shareWords, 0, 0);
         share.Controls.Add(_stopSharing, 1, 0);
         _shareCard.Controls.Add(share);
@@ -78,6 +77,12 @@ internal sealed class PhonesPage : UserControl
         _layout.Controls.Add(listCard, 0, 2);
         _layout.Controls.Add(_shareCard, 0, 3);
         Controls.Add(_layout);
+        _fit = () =>
+        {
+            Fit(1, text, connectCard, _offer is null ? 160 : 290);
+            if (_layout.RowStyles[3].Height > 0) Fit(3, shareWords, _shareCard, 118);
+        };
+        Resize += (_, _) => _fit();
 
         _connect.Click += async (_, _) => await ConnectAsync();
         _stopSharing.Click += async (_, _) => await StopSharingAsync();
@@ -112,6 +117,7 @@ internal sealed class PhonesPage : UserControl
         _stopSharing.Visible = with.Count > 0;
         _shareCard.Visible = shown;
         _layout.RowStyles[3].Height = shown ? LogicalToDeviceUnits(118) : 0;
+        _fit?.Invoke();
     }
 
     /// <summary>Makes a card taller when its words need more lines than usual, as they can in a narrow window or another language.</summary>
@@ -171,6 +177,7 @@ internal sealed class PhonesPage : UserControl
         _steps.Text = "1.  Open the phone's camera and point it at the code.\n2.  Tap the focusguard.uk link.\n3.  Follow the steps on the phone. On iPhone, you add FocusCollie to the Home Screen, then scan the code again from there.";
         _expires.Text = $"The code works once, until {offer.Expires.LocalDateTime:HH:mm}. Whoever scans it can control this PC.";
         _connect.Text = "New code";
+        _fit?.Invoke();
     }
 
     private void ShowPhones(List<PhoneSummary> phones)

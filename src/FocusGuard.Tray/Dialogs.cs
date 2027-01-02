@@ -60,7 +60,12 @@ internal abstract class StyledDialog : ChromeForm
         {
             outer.PerformLayout();
             Buttons.FitTo(Px(width));
-            ClientSize = new Size(Px(width), titleBar.Height + outer.PreferredSize.Height + Buttons.Height + Px(2));
+            // Twice, as words can wrap another way in the height they get.
+            for (var i = 0; i < 2; i++)
+            {
+                ClientSize = new Size(Px(width), titleBar.Height + outer.PreferredSize.Height + Buttons.Height + Px(2));
+                outer.PerformLayout();
+            }
         };
         Load += (_, _) => Fit();
         // It is placed before it has its real height, so a tall one could end below the taskbar on a small screen.

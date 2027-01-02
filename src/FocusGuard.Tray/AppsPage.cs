@@ -155,7 +155,7 @@ internal sealed class AppsPage : UserControl
             _rows.Controls.Add(control, 0, _rows.RowStyles.Count - 1); // Named, because a hidden control would let the next one take its row.
         }
         Controls.Add(_rows);
-        Resize += (_, _) => { PlaceFilters(); ShowBars(); };
+        Resize += (_, _) => { PlaceFilters(); FitNeeded(); ShowBars(); };
         Fill();
     }
 

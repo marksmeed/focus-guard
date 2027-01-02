@@ -366,13 +366,13 @@ You can still connect yours in the Parent panel.
 Answer requests and give extra time, wherever you are.
 = Répondez aux demandes et donnez du temps en plus, où que vous soyez.
 Press Show the code, then point the phone’s camera at it.
-= Appuyez sur « Afficher le code », puis visez-le avec l’appareil photo du téléphone.
+= Appuyez sur « Afficher le code », puis visez-le avec le téléphone.
 Tap the focusguard.uk link.
 = Touchez le lien focusguard.uk.
 Follow the steps on the phone.
 = Suivez les étapes sur le téléphone.
 It tells you when FocusCollie is ready to start blocking.
-= Il vous dit quand FocusCollie est prêt à commencer le blocage.
+= Il vous dira quand le blocage peut commencer.
 It works on iPhone and Android, and there is no account to make.
 = Ça marche sur iPhone et Android, sans compte à créer.
 You can also do this later, in the Parent panel.

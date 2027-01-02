@@ -252,8 +252,9 @@ internal sealed class BlockedDialog : ChromeForm
         var now = DateTimeOffset.Now;
         var rowHeight = Math.Max(Px(26), _title.Font.Height + Px(4));
         var width = _lines.Width - (_group.Items.Count > LinesShown ? SystemInformation.VerticalScrollBarWidth : 0);
-        // Room for the longest state there can be, which changes every second.
-        var stateWidth = Math.Clamp(_group.Items.Select(i => StateOf(i, now)).Append($"closes in {PcTimeRequests.Left(28)}").Max(t => TextRenderer.MeasureText(t, Theme.Body).Width) + Px(4), Px(140), Px(200));
+        // Two lines where the longest state there can be, which changes every second, needs them.
+        var stateWidth = Px(140);
+        if (HasCountdown) rowHeight = Math.Max(rowHeight, TextRenderer.MeasureText($"closes in {PcTimeRequests.Left(28)}", Theme.Body, new Size(stateWidth, 0), TextFormatFlags.WordBreak).Height + Px(2));
         var y = 0;
         foreach (var item in _group.Items)
         {

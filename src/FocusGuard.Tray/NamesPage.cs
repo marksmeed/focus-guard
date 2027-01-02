@@ -73,11 +73,11 @@ internal sealed class NamesPage : UserControl
         // Taller when the words need more lines beside the buttons.
         _fit = () =>
         {
-            var room = bar.Width - bar.Padding.Horizontal - _sending.Width - _sending.Margin.Horizontal - (_apps.WaitingADay > 0 ? _now.Width + _now.Margin.Horizontal : 0) - _hint.Margin.Horizontal;
+            var room = Width - bar.Padding.Horizontal - _sending.Width - _sending.Margin.Horizontal - (_apps.WaitingADay > 0 ? _now.Width + _now.Margin.Horizontal : 0) - _hint.Margin.Horizontal;
             var tall = TextRenderer.MeasureText(_hint.Text, _hint.Font, new Size(Math.Max(Px(100), room - Px(4)), 0), TextFormatFlags.WordBreak).Height + bar.Padding.Vertical + Px(4);
             rows.RowStyles[4].Height = Math.Max(Px(84), tall);
         };
-        bar.SizeChanged += (_, _) => _fit();
+        Resize += (_, _) => _fit();
         Controls.Add(rows);
         Fill();
     }
