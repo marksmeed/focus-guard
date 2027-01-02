@@ -201,13 +201,17 @@ try {
   check('The PC’s own change is made', group(config(), 'videos').dailyLimitMinutes === 33, saved);
   await tap('save');
   await pin();
-  await page.waitForTimeout(4000);
-  check('A change made at the PC meanwhile isn’t lost', group(config(), 'videos').dailyLimitMinutes === 33 && /Look at/.test(await page.locator('#toast').innerText()), await page.locator('#toast').innerText());
+  await said('were changed on');
+  check('A change made at the PC meanwhile isn’t lost', group(config(), 'videos').dailyLimitMinutes === 33, group(config(), 'videos'));
+  check('And the page starts again from it', (await page.locator('[data-key=group-videos]').innerText()).includes('33 minutes'), await page.locator('[data-key=group-videos]').innerText());
+  await tap('group-videos');
+  await tap('from0-more');
+  await tap('save');
+  await pin();
+  await said('Videos times saved.');
 
   // Time for a whole group.
   await page.click('[data-key=tab-home]');
-  const leave = box.locator('button', { hasText: 'Leave' });
-  if (await leave.waitFor({ timeout: 1000 }).then(() => true, () => false)) await leave.click();
   await tap('more-time');
   await tap('give-group:videos');
   await picture('times-give');

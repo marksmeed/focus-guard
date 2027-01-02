@@ -130,6 +130,15 @@ function result() {
 const redraw = () => { const at = scrollY, key = document.activeElement?.dataset.key; show(draft.screen, false); scrollTo(0, at); if (key) document.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true }); };
 const change = act => () => { act(); redraw(); };
 
+/** When these were changed at the PC while the page was open, saving them would be refused every time. */
+function startAgain(mine, parts) {
+  const there = mine.base.pc.data.rules?.prints;
+  if (draft !== mine || !there || Object.keys(parts).every(key => there[key] === mine.base.prints[key])) return;
+  forgetDraft();
+  show('times');
+  toast(`These times were changed on ${pcName(mine.base.pc)} while you had them open, so nothing was saved. This is how they are now.`, true, 9000);
+}
+
 const saveBar = (done, problem) => h('div', { class: 'save' }, h('button', { class: 'primary', 'data-key': 'save', onclick: busy(async () => {
   if (!edited()) { forgetDraft(); show('times'); return; }
   const wrong = problem?.();
@@ -137,7 +146,7 @@ const saveBar = (done, problem) => h('div', { class: 'save' }, h('button', { cla
   const now = result(), parts = Object.fromEntries(Object.entries(now).filter(([key, value]) => !same(value, draft.base.now[key])));
   if (!await sure('Save these times?', `They count on ${pcName()} straight away.`, 'Save', false)) return;
   const mine = draft;
-  if (!await saveRules(mine.base, parts, done())) return;
+  if (!await saveRules(mine.base, parts, done())) { startAgain(mine, parts); return; }
   if (draft === mine) { forgetDraft(); show('times'); }
 }) }, 'Save'));
 
@@ -269,9 +278,9 @@ function chooseCopies(others) {
 }
 
 async function remove(g) {
-  const { base } = draft;
+  const mine = draft, { base } = mine;
   if (!await certain(`Delete ${g.name}?`, base.now.groups.find(o => o.id === g.id).alwaysAllowed ? 'Apps and websites in it stay allowed at any time.' : 'Apps and websites in it are blocked until you put them in another group.', 'Delete it')) return;
-  if (await saveRules(base, { groups: base.now.groups.filter(o => o.id !== g.id) }, `${g.name} is deleted.`)) { forgetDraft(); show('times'); }
+  if (await saveRules(base, { groups: base.now.groups.filter(o => o.id !== g.id) }, `${g.name} is deleted.`)) { forgetDraft(); show('times'); } else startAgain(mine, { groups: 1 });
 }
 
 // ---------- Homework ----------

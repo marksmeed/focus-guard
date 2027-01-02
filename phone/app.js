@@ -496,7 +496,7 @@ function refresh() {
 function header() {
   const asking = othersAsking().length > 0;
   return h('header', { class: screen === 'home' ? `top ${heroColour()}` : 'top' }, screen === 'home' && h('span', { class: 'brand' }, 'FocusCollie'),
-    pcs.length > 1 && h('button', { class: asking ? 'which-pc asking' : 'which-pc', 'aria-label': `Showing ${pcName()}. ${asking ? 'Requests are waiting on another PC. ' : ''}Choose a PC`, 'data-key': 'pcs', onclick: () => leaving(choosePc) }, icon('pc'), pcName(), icon('chevron')));
+    pcs.length > 1 && h('button', { class: asking ? 'which-pc asking' : 'which-pc', 'aria-label': `Showing ${pcName()}. ${asking ? 'Requests are waiting on another PC. ' : ''}Choose a PC`, 'data-key': 'pcs', onclick: choosePc }, icon('pc'), pcName(), icon('chevron')));
 }
 
 function draw() {
@@ -1775,6 +1775,8 @@ async function useRules(set, shown, wanted, locked, done = null) {
       if (!done) words.push(`${pcName(p)} has the new rules.`);
       return;
     }
+    // Refused because it was changed there: the page can only start again from what it is now.
+    if (done && problem?.[1]) for (const end = Date.now() + 4000; p.v.rules === v && Date.now() < end;) { await new Promise(r => setTimeout(r, 400)); await check(p); }
     if (shared && problem && !problem[1]) { p.queued = { v, until, parts }; await savePc(p); } // It is off.
     else failed = true;
     words.push(problem?.[0] ?? `No answer from ${pcName(p)} yet.`);
@@ -2185,7 +2187,7 @@ function confirm(name, words, yes, stops = true) {
 }
 
 function choosePc() {
-  sheet('Choose a PC', h('ul', { class: 'pick' }, pcs.map(p => h('li', {}, h('button', { class: p === pc ? 'on' : '', onclick: () => { closeSheet(); pick(p); show('home'); wake(); } }, h('span', {}, pcName(p), h('small', {}, p.data.now?.pc ?? '')),
+  sheet('Choose a PC', h('ul', { class: 'pick' }, pcs.map(p => h('li', {}, h('button', { class: p === pc ? 'on' : '', onclick: () => { closeSheet(); if (p !== pc) leaving(() => { pick(p); show('home'); wake(); }); } }, h('span', {}, pcName(p), h('small', {}, p.data.now?.pc ?? '')),
     asks(p) > 0 && h('span', { class: 'pill asks' }, asks(p) === 1 ? '1 request' : `${asks(p)} requests`), p === pc && icon('check', 'end'))))));
 }
 function pick(p) {
