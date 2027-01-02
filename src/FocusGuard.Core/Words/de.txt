@@ -4822,7 +4822,7 @@ None yet.
 Sent
 = Gesendet
 What we found
-= Was wir gefunden haben
+= Ergebnis
 Being looked up
 = Wird nachgeschlagen
 Couldn’t tell
@@ -6087,3 +6087,7 @@ Group times||menu
 = Gruppenzeiten
 Account hours||menu
 = Kontozeiten
+hours||after a number box
+= Stunden
+minutes||after a number box
+= Minuten

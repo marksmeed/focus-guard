@@ -4822,7 +4822,7 @@ None yet.
 Sent
 = Wysłano
 What we found
-= Co ustaliliśmy
+= Wynik
 Being looked up
 = Sprawdzana
 Couldn’t tell
@@ -6087,3 +6087,7 @@ Group times||menu
 = Godziny grup
 Account hours||menu
 = Godziny konta
+hours||after a number box
+= godz.
+minutes||after a number box
+= min

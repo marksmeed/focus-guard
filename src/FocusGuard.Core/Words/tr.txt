@@ -4822,7 +4822,7 @@ None yet.
 Sent
 = Gönderildi
 What we found
-= Ne bulduk
+= Sonuç
 Being looked up
 = Araştırılıyor
 Couldn’t tell
@@ -6087,3 +6087,7 @@ Group times||menu
 = Grup saatleri
 Account hours||menu
 = Hesap saatleri
+hours||after a number box
+= saat
+minutes||after a number box
+= dakika

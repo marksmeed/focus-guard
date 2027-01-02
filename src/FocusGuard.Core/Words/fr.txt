@@ -1604,13 +1604,13 @@ Choose what to allow and for how long, then press Start.
 Allow everything
 = Tout autoriser
 Every app and website
-= Toutes les applications et tous les sites
+= Applications et sites
 Always-allowed apps, plus any groups you allow for homework
 = Les applications toujours autorisées, plus les groupes que vous autorisez pour les devoirs
 Unlock one thing
 = Ouvrir un élément
 Pick an app or website
-= Choisissez une application ou un site
+= Application ou site
 For how long:
 = Pour combien de temps :
 See all
@@ -1624,9 +1624,9 @@ Chosen: {0}
 Unlock {0}
 = Débloquer {0}
 Start {0} for the rest of today
-= Démarrer {0} pour le reste de la journée
+= Démarrer : {0}, jusqu’à ce soir
 Start {0} of {1}
-= Démarrer {0} de {1}
+= Démarrer : {1}, {0}
 Anything not on a list
 = Tout ce qui n’est pas dans une liste
 anything not on a list
@@ -1710,7 +1710,7 @@ The PC is locked for your child.
 Next: {0}
 = À suivre : {0}
 Only what you’ve chosen
-= Seulement ce que vous avez choisi
+= Juste votre choix
 Unlock it
 = Déverrouiller
 See suggestions
@@ -4822,7 +4822,7 @@ None yet.
 Sent
 = Envoyé
 What we found
-= Ce que nous avons trouvé
+= Résultat
 Being looked up
 = Recherche en cours
 Couldn’t tell
@@ -6087,3 +6087,7 @@ Group times||menu
 = Horaires groupes
 Account hours||menu
 = Horaires compte
+hours||after a number box
+= heures
+minutes||after a number box
+= minutes

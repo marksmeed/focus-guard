@@ -762,9 +762,9 @@ internal sealed class LimitDialog : StyledDialog
         var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = PxPad(0, 4, 0, 8) };
         Label Unit(string text) => new() { Text = text, AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = PxPad(6, 10, 16, 0) };
         row.Controls.Add(new FieldFrame(_hours, 60, 40) { Margin = Padding.Empty });
-        row.Controls.Add(Unit("hours"));
+        row.Controls.Add(Unit("hours||after a number box"));
         row.Controls.Add(new FieldFrame(_minutes, 60, 40) { Margin = Padding.Empty });
-        row.Controls.Add(Unit("minutes"));
+        row.Controls.Add(Unit("minutes||after a number box"));
         Body.Controls.Add(row);
         Body.Controls.Add(_error);
         var ok = AddButton("OK", FlatButton.Kind.Primary);

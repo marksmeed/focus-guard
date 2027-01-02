@@ -3184,12 +3184,13 @@ internal sealed class ParentForm : ChromeForm
             pic.Paint += (_, e) => e.Graphics.DrawImage(AppIcons.Soon(path, r.ItemName, pic), pic.ClientRectangle);
             var name = Theme.Label(r.ItemName, Theme.BodyBold);
             name.Location = PxPoint(48, 15);
-            var detail = Theme.Label($"{(isSite ? "" : " · ")}{r.Minutes} min · asked {r.At.ToLocalTime():HH:mm}", Theme.Body, Theme.TextSecondary);
+            var detail = Theme.Label($"{r.Minutes} min · asked {r.At.ToLocalTime():HH:mm}", Theme.Body, Theme.TextSecondary);
             var nameSize = name.PreferredSize;
+            var dot = Theme.Label(" · ", Theme.Body, Theme.TextSecondary);
             (name.AutoSize, name.AutoEllipsis) = (false, true);
             var see = new LinkLabel { Text = "See the page", AutoSize = true, Visible = isSite, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.CardBg, AccessibleName = $"See the front page of {r.ItemName}" };
             see.LinkClicked += (_, _) => See?.Invoke(this, EventArgs.Empty);
-            Controls.AddRange(new Control[] { pic, name, detail, see, allow, TimeButton, decline });
+            Controls.AddRange(new Control[] { pic, name, dot, detail, see, allow, TimeButton, decline });
             Layout += (_, _) =>
             {
                 // Across first: the buttons sit at the right, and a long name is cut short, never the time or the buttons.
@@ -3197,10 +3198,15 @@ internal sealed class ParentForm : ChromeForm
                 TimeButton.Left = decline.Left - TimeButton.Width - Px(8);
                 allow.Left = TimeButton.Left - allow.Width - Px(8);
                 var room = allow.Left - Px(8) - name.Left;
-                name.Size = new Size(Math.Clamp(isSite ? room : room - detail.Width, Math.Min(Px(40), nameSize.Width), nameSize.Width), nameSize.Height);
+                // The time goes under a name that would be cut beside it.
+                var under = !isSite && nameSize.Width + dot.Width + detail.Width > room;
+                dot.Visible = !isSite && !under;
+                name.Size = new Size(Math.Clamp(isSite || under ? room : room - dot.Width - detail.Width, Math.Min(Px(40), nameSize.Width), nameSize.Width), nameSize.Height);
                 if (!isSite)
                 {
-                    detail.Location = new Point(name.Right, Px(15));
+                    name.Top = under ? Px(5) : Px(15);
+                    dot.Location = new Point(name.Right, Px(15));
+                    detail.Location = under ? new Point(name.Left, Px(26)) : new Point(dot.Right, Px(15));
                     decline.Top = TimeButton.Top = allow.Top = Px(9);
                     return;
                 }
@@ -3284,8 +3290,9 @@ internal sealed class ParentForm : ChromeForm
             decline.Click += (_, _) => Decline?.Invoke(this, EventArgs.Empty);
             var name = Theme.Label(ask.What, Theme.BodyBold);
             name.Location = PxPoint(8, 15);
-            var detail = Theme.Label($" · {ask.Minutes} min · asked {ask.At.ToLocalTime():HH:mm}", Theme.Body, Theme.TextSecondary);
-            Controls.AddRange(new Control[] { name, detail, allow, TimeButton, decline });
+            var detail = Theme.Label($"{ask.Minutes} min · asked {ask.At.ToLocalTime():HH:mm}", Theme.Body, Theme.TextSecondary);
+            var dot = Theme.Label(" · ", Theme.Body, Theme.TextSecondary);
+            Controls.AddRange(new Control[] { name, dot, detail, allow, TimeButton, decline });
             if (listed)
                 foreach (var r in ask.Items)
                 {
@@ -3300,10 +3307,14 @@ internal sealed class ParentForm : ChromeForm
                 }
             Layout += (_, _) =>
             {
-                detail.Location = new Point(name.Right, Px(15));
                 decline.Location = new Point(Width - decline.Width - Px(4), Px(9));
                 TimeButton.Location = new Point(decline.Left - TimeButton.Width - Px(8), Px(9));
                 allow.Location = new Point((listed ? TimeButton.Left - Px(8) : Width - Px(4)) - allow.Width, Px(9));
+                var under = name.Right + dot.Width + detail.Width > allow.Left - Px(8);
+                dot.Visible = !under;
+                name.Top = under ? Px(5) : Px(15);
+                dot.Location = new Point(name.Right, Px(15));
+                detail.Location = under ? new Point(name.Left, Px(26)) : new Point(dot.Right, Px(15));
                 foreach (var (tick, _) in _ticks) tick.Width = Width - Px(24);
             };
             Paint += (_, e) => { using var pen = new Pen(Theme.Border); e.Graphics.DrawLine(pen, 0, Height - 1, Width, Height - 1); };
