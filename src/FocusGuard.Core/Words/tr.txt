@@ -6091,3 +6091,23 @@ hours||after a number box
 = saat
 minutes||after a number box
 = dakika
+We’ve checked the apps on this PC.
+= Bu bilgisayardaki uygulamaları kontrol ettik.
+{0} (on)
+= {0} (açık)
+{0} (off)
+= {0} (kapalı)
+{0}, and {1}
+= {0} ve {1}
+Otherwise it can be used at {0} today.
+= Yoksa bugün {0} saatinde kullanılabilir.
+Otherwise it can be used at {0} tomorrow, {1}.
+= Yoksa yarın ({1}) {0} saatinde kullanılabilir.
+Otherwise it can be used at {0} on {1}.
+= Yoksa {1} {0} saatinde kullanılabilir.
+Otherwise it stays locked until {0} today.
+= Yoksa bugün {0} saatine kadar kilitli kalır.
+Otherwise it stays locked until {0} tomorrow, {1}.
+= Yoksa yarın ({1}) {0} saatine kadar kilitli kalır.
+Otherwise it stays locked until {0} on {1}.
+= Yoksa {1} {0} saatine kadar kilitli kalır.

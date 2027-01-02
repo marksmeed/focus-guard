@@ -202,6 +202,8 @@ public sealed class WordList
         if (text.StartsWith("\u2022  ", StringComparison.Ordinal)) return Work(text.Substring(3), depth + 1) is { } point ? text.Substring(0, 3) + point : null; // "•  One of a few lines"
         if (HoursAndMinutes.Match(text) is { Success: true } wait && Work(wait.Groups[1].Value, depth + 1) is { } hours && Work(wait.Groups[2].Value, depth + 1) is { } minutes) return hours + " " + minutes;
         if (Pieces(text, " · ", depth, all: false) is { } pieces) return pieces;
+        // "School websites, AI helpers, Homework websites" is a list, not "{0} websites".
+        if (depth > 0 && text.IndexOf(", and ", StringComparison.Ordinal) < 0 && Pieces(text, ", ", depth, all: true) is { } list) return list;
         // One sentence first, then several, each by itself, then one with a full stop inside a value, such as a name.
         if (Made(text, depth, across: false) is { } one) return one;
         var several = Several(text, depth, Ends, all: false, out var found);
@@ -273,7 +275,13 @@ public sealed class WordList
             if (sentence.Key is "{0} and {1}" or "{0}, {1} and {2}" && got.Any(g => char.IsLower(g[0]) && Work(g, depth + 1) is null && g.IndexOf('.') < 0)) continue;
             // "{0} on {1}" is for a day, and a few small words are only ours when there is something else of ours with them.
             if (sentence.Key is "{0} on {1}" or "on {0}" && Dates(got[got.Count - 1]) is null) continue;
-            if (sentence.Key is "{0} for {1}" or "{0} of {1}" or "{0} from {1}" or "{0} to {1}" && !got.Any(g => !HasLetter(g) || Work(g, depth + 1) is not null)) continue;
+            if (sentence.Key is "{0} for {1}" or "{0} of {1}" or "{0} from {1}" && !got.Any(g => !HasLetter(g) || Work(g, depth + 1) is not null)) continue;
+            // "25 Dec to 3 Jan", but not "ready for you to accept".
+            if (sentence.Key == "{0} to {1}" && got.Any(g => HasLetter(g) && Dates(g) is null)) continue;
+            // "Learning mode: 6 days left" is a name and then "6 days left".
+            if (sentence.Key.StartsWith("{0} ", StringComparison.Ordinal) && got[0].IndexOf(": ", StringComparison.Ordinal) > 0 && Labelled(text, depth) is { } labelled) return labelled;
+            // "in 58 seconds" is "in {0}" round "58 seconds".
+            if (got[0].StartsWith("in ", StringComparison.Ordinal) && sentence.Key.StartsWith("{0} ", StringComparison.Ordinal)) continue;
             var (values, words) = (new List<string>(), sentence.Words);
             for (var i = 0; i < got.Count; i++)
             {
@@ -341,7 +349,7 @@ public sealed class WordList
     private static readonly string[] EnglishShortMonths = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sept?", "Oct", "Nov", "Dec" };
     private static readonly Regex Date = new(
         @"^(?:(?<day>" + string.Join("|", EnglishDays) + @")|(?<ddd>Sun|Mon|Tue|Wed|Thu|Fri|Sat))?(?<c>,)?\s?(?:(?<d>\d{1,2}) (?:(?<month>" + string.Join("|", EnglishMonths) + @")|(?<mmm>" + string.Join("|", EnglishShortMonths) +
-        @")))?(?<y> \d{4})?(?<t>,? ?\d\d:\d\d(?::\d\d)?)?$", RegexOptions.CultureInvariant);
+        @")))?(?<y> \d{4})?(?<t>(?: at|,)? ?\d\d:\d\d(?::\d\d)?)?$", RegexOptions.CultureInvariant);
 
     /// <summary>A day or a date that was written in English, such as "Friday 3 January" or "Fri 16:00".</summary>
     private string? Dates(string text)
@@ -359,7 +367,8 @@ public sealed class WordList
         }
         var comma = day.Length > 0 && date.Length > 0 && Language is "de" or "es" or "pl" && day.Length > 0 && date.Length > 0 ? ", " : day.Length > 0 && date.Length > 0 ? " " : "";
         date += m.Groups["y"].Value;
-        var time = m.Groups["t"].Value is { Length: > 0 } t && !char.IsPunctuation(t[0]) ? " " + t.TrimStart() : m.Groups["t"].Value;
+        var time = m.Groups["t"].Value.Replace(" at ", ", ");
+        if (time.Length > 0 && !char.IsPunctuation(time[0])) time = " " + time.TrimStart();
         return (Language == "tr" ? date + comma + day : day + comma + date) + time;
     }
 

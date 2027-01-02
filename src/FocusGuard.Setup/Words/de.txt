@@ -531,3 +531,5 @@ Want to see what your child will see?
 = Möchtest du sehen, was dein Kind sehen wird?
 Your own Windows account and your child’s ordinary one stay as they are.
 = Dein eigenes Windows-Konto und das normale deines Kindes bleiben, wie sie sind.
+FocusCollie has stopped and won’t start again, but Windows wouldn’t delete {0} or {1}.
+= FocusCollie ist beendet und startet nicht mehr, aber Windows wollte {0} und {1} nicht löschen.

@@ -6091,3 +6091,23 @@ hours||after a number box
 = horas
 minutes||after a number box
 = minutos
+We’ve checked the apps on this PC.
+= Hemos revisado las apps de este PC.
+{0} (on)
+= {0} (activado)
+{0} (off)
+= {0} (desactivado)
+{0}, and {1}
+= {0}, y {1}
+Otherwise it can be used at {0} today.
+= Si no, se puede usar hoy a las {0}.
+Otherwise it can be used at {0} tomorrow, {1}.
+= Si no, se puede usar mañana, {1}, a las {0}.
+Otherwise it can be used at {0} on {1}.
+= Si no, se puede usar el {1} a las {0}.
+Otherwise it stays locked until {0} today.
+= Si no, sigue bloqueada hasta hoy a las {0}.
+Otherwise it stays locked until {0} tomorrow, {1}.
+= Si no, sigue bloqueada hasta mañana, {1}, a las {0}.
+Otherwise it stays locked until {0} on {1}.
+= Si no, sigue bloqueada hasta el {1} a las {0}.

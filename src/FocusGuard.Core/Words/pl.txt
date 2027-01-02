@@ -6091,3 +6091,23 @@ hours||after a number box
 = godz.
 minutes||after a number box
 = min
+We’ve checked the apps on this PC.
+= Sprawdziliśmy aplikacje na tym komputerze.
+{0} (on)
+= {0} (włączony)
+{0} (off)
+= {0} (wyłączony)
+{0}, and {1}
+= {0}, a {1}
+Otherwise it can be used at {0} today.
+= W przeciwnym razie można z niego korzystać dzisiaj o {0}.
+Otherwise it can be used at {0} tomorrow, {1}.
+= W przeciwnym razie można z niego korzystać jutro ({1}) o {0}.
+Otherwise it can be used at {0} on {1}.
+= W przeciwnym razie można z niego korzystać: {1}, {0}.
+Otherwise it stays locked until {0} today.
+= W przeciwnym razie pozostanie zablokowane do dzisiaj, do {0}.
+Otherwise it stays locked until {0} tomorrow, {1}.
+= W przeciwnym razie pozostanie zablokowane do jutra ({1}), do {0}.
+Otherwise it stays locked until {0} on {1}.
+= W przeciwnym razie pozostanie zablokowane do: {1}, {0}.

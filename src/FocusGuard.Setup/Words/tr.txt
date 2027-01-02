@@ -531,3 +531,5 @@ Want to see what your child will see?
 = Çocuğunuzun ne göreceğine bakmak ister misiniz?
 Your own Windows account and your child’s ordinary one stay as they are.
 = Sizin Windows hesabınız ve çocuğunuzun normal hesabı olduğu gibi kalır.
+FocusCollie has stopped and won’t start again, but Windows wouldn’t delete {0} or {1}.
+= FocusCollie durdu ve bir daha başlamayacak, ama Windows {0} ve {1} klasörlerini silmedi.

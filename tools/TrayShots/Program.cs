@@ -742,7 +742,7 @@ internal static class Program
                 go.Invoke(cover, new[] { Enum.ToObject(go.GetParameters()[0].ParameterType, 1) });
                 SaveWindow("cover-ask" + name, cover);
                 go.Invoke(cover, new[] { Enum.ToObject(go.GetParameters()[0].ParameterType, 2) });
-                typeof(PcCover).GetMethod("Result", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(cover, new object[] { false, "That PIN isn't right. Try again." });
+                typeof(PcCover).GetMethod("Result", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(cover, new object[] { false, "Wrong PIN." });
                 SaveWindow("cover-parent" + name, cover);
                 cover.Finish();
             }
